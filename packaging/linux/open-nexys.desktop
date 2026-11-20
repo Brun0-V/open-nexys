@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Open Nexys
+Comment=Build bitstreams for the Digilent Nexys 2 FPGA board
+Exec=open-nexys-gui %F
+Icon=open-nexys
+Terminal=false
+Categories=Development;Electronics;
+MimeType=text/x-vhdl;

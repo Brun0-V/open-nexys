@@ -1,0 +1,56 @@
+# Roadmap
+
+Open Nexys grows in two stages. **Stage A** makes ISE painless to use and is enough to get
+bitstreams today. **Stage B** replaces ISE step by step until no proprietary tool is left.
+The backend interface (`open_nexys_core::backend::Backend`) is the seam between the two:
+front-ends don't care which backend produced the `.bit`.
+
+```
+VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR ─► BitGen ─► .bit     (Stage A: ISE)
+      └─► GHDL+Yosys ─► EDIF ─┘                                       (B1: hybrid)
+          GHDL+Yosys ─► open P&R (nextpnr) ─► open bitstream writer   (B2–B4: fully open)
+```
+
+## Stage A: ISE backend
+
+- [x] Project model (`nexys.toml`), CLI and GUI
+- [x] Pre-build checks: top-entity detection, UCF syntax, nets vs. ports, FG320 pins, duplicate pins
+- [x] ISE flow with the same options Project Navigator uses
+- [x] Readable errors with hints for common ISE error codes
+- [x] Utilization and timing summary
+- [x] `.bit` header reader (`open-nexys info`)
+- [x] CI on Linux and Windows, release `.exe` + AppImage
+- [ ] Program the board over USB (openFPGALoader / Digilent Adept)
+- [ ] Platform Flash images (`promgen` → `.mcs`) for designs that survive power-off
+- [ ] CoreGen / IP cores (DCM wrappers, block RAM)
+- [ ] Optional ISE auto-install helper
+
+## Stage B: fully open flow
+
+```
+VHDL ─► GHDL+Yosys ─► netlist ─► pack ─► place ─► route ─► bitgen ─► .bit     (working: see OPEN_FLOW.md)
+```
+
+It turned out the hardest part (reverse-engineering the chip) was already done:
+[Project Combine](https://codeberg.org/prjunnamed/prjcombine) has a complete geometry and
+bitstream database for the Spartan-3E family, under 0BSD/Apache-2.0. Open Nexys embeds it.
+
+- [x] B1: synthesis with GHDL + Yosys (`synth_xilinx -family xc3se`)
+- [x] B2: device database (Project Combine), checked against an ISE-built bitstream
+- [x] B3: bitstream writer, byte-identical to BitGen when re-encoding ISE output
+- [x] B4: packer, simulated-annealing placer, negotiated-congestion router
+- [x] Self-check: re-simulate every generated bitstream against its netlist
+- [ ] **Hardware test on a real Nexys 2** ← next
+- [ ] Carry chains (MUXCY/XORCY) for fast adders and counters
+- [ ] Block RAM, multipliers, LUT RAM / SRL16
+- [ ] IOSTANDARD / DRIVE / SLEW from the UCF, tristate and bidirectional pins
+- [ ] DCMs (clock multiplication/division)
+- [ ] Timing analysis. Project Combine has no Spartan-3E speed data yet, so this needs
+      measurements or another source.
+- [ ] Make the open flow the default once hardware tests pass
+
+### Not taking ISE apart
+
+Open Nexys never decompiles or copies ISE. The open flow uses only Project Combine's
+published database and Xilinx's public documentation (UG332 for the packet format). ISE
+outputs serve purely as test references.

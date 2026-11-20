@@ -1,0 +1,72 @@
+name: Release
+
+# Push a tag like v0.1.0 to publish Windows .exe files and a Linux AppImage.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    # Oldest supported runner = oldest glibc, so the AppImage runs on more distros.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --workspace
+      - name: AppImage
+        run: packaging/linux/build-appimage.sh "${GITHUB_REF_NAME}"
+      - name: CLI tarball
+        run: |
+          mkdir -p dist/open-nexys-cli
+          cp target/release/open-nexys README.md LICENSE dist/open-nexys-cli/
+          tar -C dist -czf "dist/open-nexys-cli-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" open-nexys-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/*.AppImage
+            dist/*.tar.gz
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --workspace
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "open-nexys-$env:GITHUB_REF_NAME-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+          Copy-Item target/release/open-nexys.exe, target/release/open-nexys-gui.exe, README.md, LICENSE "dist/$name/"
+          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
+          Copy-Item target/release/open-nexys-gui.exe "dist/OpenNexys-$env:GITHUB_REF_NAME.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

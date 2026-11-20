@@ -1,0 +1,683 @@
+//! Open Nexys GUI: pick VHDL + UCF files, press Build, get a .bit file.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
+
+use eframe::egui::{self, Color32, RichText};
+use open_nexys_core::backend::{
+    self, BackendKind, BuildError, BuildEvent, BuildOutcome, LineKind, ToolPaths, ToolchainStatus,
+};
+use open_nexys_core::project::{Analysis, Project, StartupClk, PROJECT_FILE_NAME};
+use open_nexys_core::{CancelToken, Device, Severity};
+use serde::{Deserialize, Serialize};
+
+const MAX_LOG_LINES: usize = 50_000;
+const RED: Color32 = Color32::from_rgb(225, 80, 80);
+const YELLOW: Color32 = Color32::from_rgb(215, 165, 40);
+const GREEN: Color32 = Color32::from_rgb(70, 180, 90);
+
+fn main() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Open Nexys")
+            .with_inner_size([960.0, 760.0])
+            .with_min_inner_size([640.0, 480.0])
+            .with_drag_and_drop(true),
+        ..Default::default()
+    };
+    eframe::run_native("Open Nexys", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+}
+
+/// Remembered between sessions.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Settings {
+    ise_path: String,
+    last_project: Option<PathBuf>,
+}
+
+enum Msg {
+    Event(BuildEvent),
+    Done(Result<BuildOutcome, BuildError>),
+}
+
+struct Running {
+    rx: Receiver<Msg>,
+    cancel: CancelToken,
+    stage: Option<(&'static str, usize, usize)>,
+    started: std::time::Instant,
+}
+
+enum Outcome {
+    Success(BuildOutcome, f64),
+    Failed(String, Option<String>),
+}
+
+struct App {
+    settings: Settings,
+    project: Project,
+    project_path: Option<PathBuf>,
+    analysis: Analysis,
+    needs_analysis: bool,
+    toolchain: Option<(BackendKind, ToolchainStatus)>,
+    log: Vec<(LineKind, String)>,
+    running: Option<Running>,
+    outcome: Option<Outcome>,
+    notice: Option<String>,
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let settings: Settings =
+            cc.storage.and_then(|s| eframe::get_value(s, eframe::APP_KEY)).unwrap_or_default();
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let mut app = Self {
+            settings,
+            project: Project::new(cwd),
+            project_path: None,
+            analysis: Analysis::default(),
+            needs_analysis: true,
+            toolchain: None,
+            log: Vec::new(),
+            running: None,
+            outcome: None,
+            notice: None,
+        };
+        // A project path on the command line wins over the last session.
+        let arg = std::env::args_os().nth(1).map(PathBuf::from);
+        if let Some(path) = arg.or_else(|| app.settings.last_project.clone()).filter(|p| p.exists()) {
+            app.open_project(&path);
+        }
+        app.probe();
+        app
+    }
+
+    fn tools(&self) -> ToolPaths {
+        let ise = self.settings.ise_path.trim();
+        ToolPaths { ise: (!ise.is_empty()).then(|| PathBuf::from(ise)), ..Default::default() }
+    }
+
+    fn probe(&mut self) {
+        let kind = self.project.build.backend;
+        self.toolchain = Some((kind, backend::make_backend(kind, &self.tools()).probe()));
+    }
+
+    fn changed(&mut self) {
+        self.needs_analysis = true;
+        self.outcome = None;
+    }
+
+    fn open_project(&mut self, path: &Path) {
+        let path = if path.is_dir() { path.join(PROJECT_FILE_NAME) } else { path.to_path_buf() };
+        match Project::load(&path) {
+            Ok(p) => {
+                self.project = p;
+                self.project_path = Some(path.clone());
+                self.settings.last_project = Some(path);
+                self.log.clear();
+                self.notice = None;
+                self.changed();
+                self.probe();
+            }
+            Err(e) => self.notice = Some(e.to_string()),
+        }
+    }
+
+    fn save_project(&mut self, ask: bool) {
+        let path = match (&self.project_path, ask) {
+            (Some(p), false) => Some(p.clone()),
+            _ => rfd::FileDialog::new()
+                .set_directory(&self.project.root)
+                .set_file_name(PROJECT_FILE_NAME)
+                .add_filter("Open Nexys project", &["toml"])
+                .save_file(),
+        };
+        if let Some(path) = path {
+            match self.project.save(&path) {
+                Ok(()) => {
+                    self.notice = Some(format!("Saved {}", path.display()));
+                    self.settings.last_project = Some(path.clone());
+                    self.project_path = Some(path);
+                }
+                Err(e) => self.notice = Some(format!("Could not save: {e}")),
+            }
+        }
+    }
+
+    fn add_files(&mut self, files: Vec<PathBuf>) {
+        for f in files {
+            let ext = f.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+            match ext.as_deref() {
+                Some("toml") => {
+                    self.open_project(&f);
+                    return;
+                }
+                Some("ucf") => self.project.constraints = Some(f),
+                Some("vhd" | "vhdl" | "v") => {
+                    // An unsaved project lives next to its first source file.
+                    if self.project_path.is_none() && self.project.sources.is_empty() {
+                        if let Some(dir) = f.parent() {
+                            self.project.root = dir.to_path_buf();
+                        }
+                    }
+                    if !self.project.sources.contains(&f) {
+                        self.project.sources.push(f);
+                    }
+                }
+                _ => {
+                    self.notice =
+                        Some(format!("Ignored {} (expected .vhd, .v, .ucf or nexys.toml)", f.display()))
+                }
+            }
+        }
+        self.changed();
+    }
+
+    fn start_build(&mut self, ctx: &egui::Context) {
+        let project = self.project.clone();
+        let tools = self.tools();
+        let cancel = CancelToken::new();
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        let thread_cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let result = backend::check_and_build(&project, &tools, thread_cancel, &mut |e| {
+                let _ = tx.send(Msg::Event(e));
+                ctx.request_repaint();
+            });
+            let _ = tx.send(Msg::Done(result));
+            ctx.request_repaint();
+        });
+        self.log.clear();
+        self.outcome = None;
+        self.running = Some(Running { rx, cancel, stage: None, started: std::time::Instant::now() });
+    }
+
+    fn poll_build(&mut self) {
+        let Some(run) = &mut self.running else { return };
+        let mut done = None;
+        while let Ok(msg) = run.rx.try_recv() {
+            match msg {
+                Msg::Event(BuildEvent::StageStarted { name, index, total }) => {
+                    run.stage = Some((name, index, total));
+                    self.log.push((LineKind::Normal, format!("==> [{}/{}] {name}", index + 1, total)));
+                }
+                Msg::Event(BuildEvent::Output { line, kind }) => self.log.push((kind, line)),
+                Msg::Event(BuildEvent::Info(line)) => self.log.push((LineKind::Normal, line)),
+                Msg::Event(BuildEvent::StageFinished { .. }) => {}
+                Msg::Done(r) => done = Some(r),
+            }
+        }
+        if self.log.len() > MAX_LOG_LINES {
+            let excess = self.log.len() - MAX_LOG_LINES;
+            self.log.drain(..excess);
+        }
+        if let Some(result) = done {
+            let secs = run.started.elapsed().as_secs_f64();
+            self.outcome = Some(match result {
+                Ok(o) => Outcome::Success(o, secs),
+                Err(BuildError::StageFailed { stage, code, errors, hint }) => {
+                    let mut msg = format!(
+                        "{stage} failed{}",
+                        code.map(|c| format!(" (exit code {c})")).unwrap_or_default()
+                    );
+                    if let Some(first) = errors.first() {
+                        msg.push_str(&format!("\n{first}"));
+                    }
+                    Outcome::Failed(msg, hint)
+                }
+                Err(BuildError::Precheck(_)) => {
+                    Outcome::Failed("The design has errors; see the checks above.".into(), None)
+                }
+                Err(e) => Outcome::Failed(e.to_string(), None),
+            });
+            self.running = None;
+        }
+    }
+
+    // --- UI sections -------------------------------------------------------------------
+
+    fn menu(&mut self, ui: &mut egui::Ui) {
+        egui::menu::bar(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("New project").clicked() {
+                    self.project = Project::new(std::env::current_dir().unwrap_or_default());
+                    self.project_path = None;
+                    self.log.clear();
+                    self.changed();
+                    ui.close_menu();
+                }
+                if ui.button("Open project…").clicked() {
+                    ui.close_menu();
+                    if let Some(p) =
+                        rfd::FileDialog::new().add_filter("Open Nexys project", &["toml"]).pick_file()
+                    {
+                        self.open_project(&p);
+                    }
+                }
+                if ui.button("Save project").clicked() {
+                    ui.close_menu();
+                    self.save_project(false);
+                }
+                if ui.button("Save project as…").clicked() {
+                    ui.close_menu();
+                    self.save_project(true);
+                }
+                ui.separator();
+                if ui.button("Quit").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("Help", |ui| {
+                ui.label(format!("Open Nexys {}", env!("CARGO_PKG_VERSION")));
+                ui.label("Bitstreams for the Digilent Nexys 2 (Spartan-3E).");
+                ui.hyperlink_to("Project page", env!("CARGO_PKG_REPOSITORY"));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let name = self
+                    .project_path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "unsaved project".into());
+                ui.weak(name);
+            });
+        });
+    }
+
+    fn design_section(&mut self, ui: &mut egui::Ui) {
+        let mut changed = false;
+        ui.heading("Design");
+        egui::Grid::new("design").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            ui.label("Sources");
+            ui.vertical(|ui| {
+                let mut remove = None;
+                for (i, src) in self.project.sources.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.small_button("✕").on_hover_text("Remove from project").clicked() {
+                            remove = Some(i);
+                        }
+                        let color = if src.is_file() { None } else { Some(RED) };
+                        let mut text = RichText::new(display_rel(&self.project.root, src)).monospace();
+                        if let Some(c) = color {
+                            text = text.color(c);
+                        }
+                        ui.label(text).on_hover_text(src.display().to_string());
+                    });
+                }
+                if let Some(i) = remove {
+                    self.project.sources.remove(i);
+                    changed = true;
+                }
+                if ui.button("Add VHDL files…").clicked() {
+                    if let Some(files) = rfd::FileDialog::new()
+                        .set_directory(&self.project.root)
+                        .add_filter("HDL sources", &["vhd", "vhdl", "v"])
+                        .pick_files()
+                    {
+                        self.add_files(files);
+                    }
+                }
+            });
+            ui.end_row();
+
+            ui.label("Constraints");
+            ui.horizontal(|ui| {
+                let text = self
+                    .project
+                    .constraints
+                    .as_ref()
+                    .map(|p| display_rel(&self.project.root, p))
+                    .unwrap_or_else(|| "(none)".into());
+                ui.label(RichText::new(text).monospace());
+                if ui.button("Choose .ucf…").clicked() {
+                    if let Some(f) = rfd::FileDialog::new()
+                        .set_directory(&self.project.root)
+                        .add_filter("UCF constraints", &["ucf"])
+                        .pick_file()
+                    {
+                        self.project.constraints = Some(f);
+                        changed = true;
+                    }
+                }
+            });
+            ui.end_row();
+
+            ui.label("Top entity");
+            let detected = self.analysis.scan.guess_top().map(|e| e.name.clone());
+            let current = match (&self.project.top, &detected) {
+                (Some(t), _) => t.clone(),
+                (None, Some(d)) => format!("auto ({d})"),
+                (None, None) => "auto".into(),
+            };
+            egui::ComboBox::from_id_salt("top").selected_text(current).show_ui(ui, |ui| {
+                if ui.selectable_label(self.project.top.is_none(), "auto").clicked() {
+                    self.project.top = None;
+                    changed = true;
+                }
+                let names: Vec<String> = self.analysis.scan.entities.iter().map(|e| e.name.clone()).collect();
+                for name in names {
+                    let sel = self.project.top.as_deref() == Some(name.as_str());
+                    if ui.selectable_label(sel, &name).clicked() {
+                        self.project.top = Some(name);
+                        changed = true;
+                    }
+                }
+            });
+            ui.end_row();
+        });
+        if changed {
+            self.changed();
+        }
+    }
+
+    fn options_section(&mut self, ui: &mut egui::Ui) {
+        let mut changed = false;
+        let mut reprobe = false;
+        ui.heading("Options");
+        egui::Grid::new("options").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            ui.label("Board");
+            let is_1200 = self.project.device.part.eq_ignore_ascii_case("xc3s1200e");
+            egui::ComboBox::from_id_salt("board")
+                .selected_text(if is_1200 { "Nexys 2 1200K (XC3S1200E)" } else { "Nexys 2 500K (XC3S500E)" })
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(!is_1200, "Nexys 2 500K (XC3S500E)").clicked() {
+                        self.project.device = Device::nexys2_500k();
+                        changed = true;
+                    }
+                    if ui.selectable_label(is_1200, "Nexys 2 1200K (XC3S1200E)").clicked() {
+                        self.project.device = Device::nexys2_1200k();
+                        changed = true;
+                    }
+                });
+            ui.end_row();
+
+            ui.label("Programming via");
+            ui.horizontal(|ui| {
+                let clk = &mut self.project.build.startup_clk;
+                changed |= ui
+                    .radio_value(clk, StartupClk::Jtag, "JTAG (Adept / USB)")
+                    .on_hover_text("Bitstream loaded over USB/JTAG")
+                    .changed();
+                changed |= ui
+                    .radio_value(clk, StartupClk::Cclk, "Platform Flash")
+                    .on_hover_text("Bitstream stored in the on-board flash and loaded at power-up")
+                    .changed();
+            });
+            ui.end_row();
+
+            ui.label("Toolchain");
+            ui.vertical(|ui| {
+                egui::ComboBox::from_id_salt("backend")
+                    .selected_text(self.project.build.backend.label())
+                    .show_ui(ui, |ui| {
+                        for kind in BackendKind::ALL {
+                            if ui
+                                .selectable_value(&mut self.project.build.backend, kind, kind.label())
+                                .changed()
+                            {
+                                changed = true;
+                                reprobe = true;
+                            }
+                        }
+                    });
+                if self.project.build.backend == BackendKind::Ise {
+                    ui.horizontal(|ui| {
+                        ui.label("ISE folder:");
+                        let r = ui.add(
+                            egui::TextEdit::singleline(&mut self.settings.ise_path)
+                                .hint_text("auto-detect (e.g. C:\\Xilinx\\14.7)")
+                                .desired_width(280.0),
+                        );
+                        reprobe |= r.lost_focus();
+                        if ui.button("Browse…").clicked() {
+                            if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                                self.settings.ise_path = d.display().to_string();
+                                reprobe = true;
+                            }
+                        }
+                        if ui.button("Detect").clicked() {
+                            reprobe = true;
+                        }
+                    });
+                }
+                if let Some((_, status)) = &self.toolchain {
+                    let (mark, color) = if status.ok { ("✔", GREEN) } else { ("✖", RED) };
+                    ui.label(RichText::new(format!("{mark} {}", status.summary)).color(color));
+                    for d in &status.details {
+                        ui.weak(d);
+                    }
+                }
+            });
+            ui.end_row();
+
+            ui.label("Constraints");
+            changed |= ui
+                .checkbox(
+                    &mut self.project.build.allow_unmatched_constraints,
+                    "Allow UCF nets that are not in the design",
+                )
+                .on_hover_text("Lets you keep a full board UCF and only use some of its pins")
+                .changed();
+            ui.end_row();
+
+            ui.label("Output");
+            ui.horizontal(|ui| {
+                let top = self.analysis.top.clone().unwrap_or_else(|| "top".into());
+                let out = self.project.output_bit(&top);
+                ui.label(RichText::new(display_rel(&self.project.root, &out)).monospace());
+                if ui.button("Change…").clicked() {
+                    if let Some(f) = rfd::FileDialog::new()
+                        .set_directory(out.parent().unwrap_or(&self.project.root))
+                        .set_file_name(format!("{top}.bit"))
+                        .add_filter("Bitstream", &["bit"])
+                        .save_file()
+                    {
+                        self.project.build.output = Some(f);
+                        changed = true;
+                    }
+                }
+                if self.project.build.output.is_some() && ui.small_button("Default").clicked() {
+                    self.project.build.output = None;
+                    changed = true;
+                }
+            });
+            ui.end_row();
+        });
+        if changed {
+            self.changed();
+        }
+        if reprobe {
+            self.probe();
+        }
+    }
+
+    fn checks_section(&mut self, ui: &mut egui::Ui) {
+        let diags = &self.analysis.diagnostics;
+        if diags.is_empty() {
+            if let Some(top) = &self.analysis.top {
+                ui.label(RichText::new(format!("✔ Checks passed. Top entity: {top}")).color(GREEN));
+            }
+            return;
+        }
+        for d in diags {
+            let color = match d.severity {
+                Severity::Error => RED,
+                Severity::Warning => YELLOW,
+                Severity::Info => ui.visuals().text_color(),
+            };
+            let location = match (&d.file, d.line) {
+                (Some(f), Some(l)) => format!("{}:{l}: ", display_rel(&self.project.root, f)),
+                (Some(f), None) => format!("{}: ", display_rel(&self.project.root, f)),
+                _ => String::new(),
+            };
+            ui.label(RichText::new(format!("{}: {location}{}", d.severity, d.message)).color(color));
+        }
+    }
+
+    fn actions_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.horizontal(|ui| {
+            let busy = self.running.is_some();
+            let can_build =
+                !busy && !self.analysis.has_errors() && self.toolchain.as_ref().is_some_and(|(_, s)| s.ok);
+            let build = ui.add_enabled(
+                can_build,
+                egui::Button::new(RichText::new("▶  Build bitstream").strong())
+                    .min_size([170.0, 30.0].into()),
+            );
+            if build.clicked() {
+                self.start_build(ctx);
+            }
+            if let Some(run) = &self.running {
+                if ui.button("Cancel").clicked() {
+                    run.cancel.cancel();
+                }
+                ui.add(egui::Spinner::new());
+                if let Some((name, i, n)) = run.stage {
+                    ui.add(egui::ProgressBar::new(i as f32 / n as f32).desired_width(160.0).text(format!(
+                        "{}/{} {name}",
+                        i + 1,
+                        n
+                    )));
+                }
+                ui.weak(format!("{:.0}s", run.started.elapsed().as_secs_f64()));
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        });
+
+        match &self.outcome {
+            Some(Outcome::Success(o, secs)) => {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!("✔ Bitstream ready in {secs:.0}s: {}", o.bitstream.display()))
+                        .color(GREEN)
+                        .strong(),
+                );
+                ui.horizontal(|ui| {
+                    if ui.button("Open folder").clicked() {
+                        if let Some(dir) = o.bitstream.parent() {
+                            open_folder(dir);
+                        }
+                    }
+                    if ui.button("Copy path").clicked() {
+                        ui.ctx().copy_text(o.bitstream.display().to_string());
+                    }
+                });
+                let s = &o.summary;
+                for (label, value) in &s.utilization {
+                    ui.weak(format!("{label}: {value}"));
+                }
+                match s.timing_met {
+                    Some(true) => {
+                        ui.label(
+                            RichText::new(format!(
+                                "Timing met{}",
+                                s.max_frequency.as_ref().map(|f| format!(" (max {f})")).unwrap_or_default()
+                            ))
+                            .color(GREEN),
+                        );
+                    }
+                    Some(false) => {
+                        ui.label(RichText::new("Timing NOT met; see the .twr report").color(RED));
+                    }
+                    None => {}
+                }
+            }
+            Some(Outcome::Failed(msg, hint)) => {
+                ui.add_space(4.0);
+                ui.label(RichText::new(format!("✖ {msg}")).color(RED));
+                if let Some(h) = hint {
+                    ui.label(RichText::new(format!("Hint: {h}")).italics());
+                }
+            }
+            None => {}
+        }
+        if let Some(n) = &self.notice {
+            ui.weak(n);
+        }
+    }
+
+    fn log_panel(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.strong("Build log");
+            if ui.small_button("Clear").clicked() {
+                self.log.clear();
+            }
+            if ui.small_button("Copy").clicked() {
+                let text: Vec<&str> = self.log.iter().map(|(_, l)| l.as_str()).collect();
+                ui.ctx().copy_text(text.join("\n"));
+            }
+        });
+        let row_height = ui.text_style_height(&egui::TextStyle::Monospace);
+        egui::ScrollArea::both().auto_shrink([false, false]).stick_to_bottom(true).show_rows(
+            ui,
+            row_height,
+            self.log.len(),
+            |ui, range| {
+                for (kind, line) in &self.log[range] {
+                    let text = RichText::new(line).monospace();
+                    ui.label(match kind {
+                        LineKind::Error => text.color(RED),
+                        LineKind::Warning => text.color(YELLOW),
+                        LineKind::Normal => text,
+                    });
+                }
+            },
+        );
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_build();
+
+        let dropped: Vec<PathBuf> =
+            ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        if !dropped.is_empty() {
+            self.add_files(dropped);
+        }
+        if self.needs_analysis && self.running.is_none() {
+            self.analysis = self.project.analyze();
+            self.needs_analysis = false;
+        }
+
+        egui::TopBottomPanel::top("menu").show(ctx, |ui| self.menu(ui));
+        egui::TopBottomPanel::bottom("log")
+            .resizable(true)
+            .default_height(240.0)
+            .min_height(80.0)
+            .show(ctx, |ui| self.log_panel(ui));
+        egui::CentralPanel::default().show(ctx, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                if self.project.sources.is_empty() {
+                    ui.label(
+                        RichText::new("Drop your .vhd and .ucf files here, or open a nexys.toml project.")
+                            .italics(),
+                    );
+                    ui.add_space(6.0);
+                }
+                self.design_section(ui);
+                ui.add_space(8.0);
+                self.options_section(ui);
+                ui.add_space(8.0);
+                ui.separator();
+                self.checks_section(ui);
+                ui.add_space(6.0);
+                self.actions_section(ui, ctx);
+            });
+        });
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, eframe::APP_KEY, &self.settings);
+    }
+}
+
+fn display_rel(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root).unwrap_or(p).display().to_string()
+}
+
+fn open_folder(dir: &Path) {
+    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    let _ = std::process::Command::new(program).arg(dir).spawn();
+}

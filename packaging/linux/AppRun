@@ -1,0 +1,11 @@
+#!/bin/sh
+# One AppImage, two programs: CLI subcommands go to `open-nexys`, everything else opens the GUI.
+HERE="$(dirname "$(readlink -f "$0")")"
+case "${1:-}" in
+  build|check|doctor|init|info|help|--help|-h|--version|-V)
+    exec "$HERE/usr/bin/open-nexys" "$@" ;;
+  cli)
+    shift; exec "$HERE/usr/bin/open-nexys" "$@" ;;
+  *)
+    exec "$HERE/usr/bin/open-nexys-gui" "$@" ;;
+esac

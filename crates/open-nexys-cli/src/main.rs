@@ -1,0 +1,422 @@
+//! `open-nexys`: build Nexys 2 bitstreams from the command line.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anstream::{eprintln, println};
+use anstyle::{AnsiColor, Style};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use open_nexys_core::backend::{self, BackendKind, BuildError, BuildEvent, LineKind, ToolPaths};
+use open_nexys_core::project::{Project, StartupClk, PROJECT_FILE_NAME};
+use open_nexys_core::{bitfile, vhdl, CancelToken, Device, Severity};
+
+const RED: Style = AnsiColor::Red.on_default().bold();
+const YELLOW: Style = AnsiColor::Yellow.on_default();
+const GREEN: Style = AnsiColor::Green.on_default().bold();
+const CYAN: Style = AnsiColor::Cyan.on_default().bold();
+const DIM: Style = Style::new().dimmed();
+
+#[derive(Parser)]
+#[command(name = "open-nexys", version, about = "Build .bit files for the Digilent Nexys 2 from VHDL + UCF")]
+struct Cli {
+    #[command(subcommand)]
+    command: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Check the design, then synthesize, place, route and generate the bitstream
+    Build(BuildArgs),
+    /// Only run the fast checks (sources, top entity, UCF vs. ports and pins)
+    Check(InputArgs),
+    /// Show which toolchains were found
+    Doctor(ToolArgs),
+    /// Create a nexys.toml from the .vhd/.ucf files in a directory
+    Init {
+        /// Directory to scan (default: current directory)
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Top-level entity (default: detected)
+        #[arg(short, long)]
+        top: Option<String>,
+        /// Overwrite an existing nexys.toml
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print the header of a .bit file
+    Info { bitfile: PathBuf },
+}
+
+#[derive(Args, Clone)]
+struct InputArgs {
+    /// Project file (default: ./nexys.toml when no --source is given)
+    project: Option<PathBuf>,
+    /// HDL source file (repeatable). Overrides the project's sources
+    #[arg(short, long = "source", value_name = "FILE")]
+    sources: Vec<PathBuf>,
+    /// Constraints file
+    #[arg(short, long, value_name = "FILE")]
+    ucf: Option<PathBuf>,
+    /// Top-level entity (default: detected)
+    #[arg(short, long)]
+    top: Option<String>,
+    /// Board variant
+    #[arg(long, value_enum)]
+    board: Option<Board>,
+    /// Speed grade (the Nexys 2 ships with -4)
+    #[arg(long, value_name = "GRADE")]
+    speed: Option<String>,
+    /// Do not fail on UCF nets missing from the design
+    #[arg(long)]
+    allow_unmatched_constraints: bool,
+}
+
+#[derive(Args)]
+struct BuildArgs {
+    #[command(flatten)]
+    input: InputArgs,
+    #[command(flatten)]
+    tools: ToolArgs,
+    /// Where to write the .bit file
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<PathBuf>,
+    /// Directory for intermediate files
+    #[arg(long, value_name = "DIR")]
+    out_dir: Option<PathBuf>,
+    /// Start-up clock: jtag for Adept/openFPGALoader, cclk to boot from Platform Flash
+    #[arg(long, value_enum)]
+    startup_clk: Option<StartupArg>,
+    /// Only print warnings, errors and the result
+    #[arg(short, long)]
+    quiet: bool,
+}
+
+#[derive(Args, Clone, Default)]
+struct ToolArgs {
+    /// Toolchain backend
+    #[arg(long, value_enum)]
+    backend: Option<BackendArg>,
+    /// ISE install directory (e.g. C:\Xilinx\14.7 or /opt/Xilinx/14.7)
+    #[arg(long, value_name = "DIR", env = "OPEN_NEXYS_ISE")]
+    ise_path: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Board {
+    #[value(name = "500k")]
+    N500k,
+    #[value(name = "1200k")]
+    N1200k,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum StartupArg {
+    Jtag,
+    Cclk,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum BackendArg {
+    Ise,
+    Open,
+}
+
+impl From<BackendArg> for BackendKind {
+    fn from(b: BackendArg) -> Self {
+        match b {
+            BackendArg::Ise => BackendKind::Ise,
+            BackendArg::Open => BackendKind::Open,
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Cmd::Build(args) => cmd_build(args),
+        Cmd::Check(input) => cmd_check(input),
+        Cmd::Doctor(tools) => cmd_doctor(tools),
+        Cmd::Init { dir, top, force } => cmd_init(&dir, top, force),
+        Cmd::Info { bitfile } => cmd_info(&bitfile),
+    };
+    match result {
+        Ok(code) => code,
+        Err(msg) => {
+            eprintln!("{RED}error:{RED:#} {msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn load_project(input: &InputArgs) -> Result<Project, String> {
+    let mut project = match (&input.project, input.sources.is_empty()) {
+        (Some(path), _) => {
+            let path = if path.is_dir() { path.join(PROJECT_FILE_NAME) } else { path.clone() };
+            Project::load(&path).map_err(|e| e.to_string())?
+        }
+        (None, true) => {
+            let path = PathBuf::from(PROJECT_FILE_NAME);
+            if !path.is_file() {
+                return Err(format!(
+                    "no {PROJECT_FILE_NAME} here. Pass sources with -s FILE.vhd -u FILE.ucf, or run `open-nexys init`."
+                ));
+            }
+            Project::load(&path).map_err(|e| e.to_string())?
+        }
+        (None, false) => Project::new(std::env::current_dir().map_err(|e| e.to_string())?),
+    };
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    if !input.sources.is_empty() {
+        project.sources = input.sources.iter().map(|p| cwd.join(p)).collect();
+    }
+    if let Some(ucf) = &input.ucf {
+        project.constraints = Some(cwd.join(ucf));
+    }
+    if let Some(top) = &input.top {
+        project.top = Some(top.clone());
+    }
+    match input.board {
+        Some(Board::N500k) => project.device = Device::nexys2_500k(),
+        Some(Board::N1200k) => project.device = Device::nexys2_1200k(),
+        None => {}
+    }
+    if let Some(speed) = &input.speed {
+        project.device.speed = speed.trim_start_matches('-').to_string();
+    }
+    if input.allow_unmatched_constraints {
+        project.build.allow_unmatched_constraints = true;
+    }
+    Ok(project)
+}
+
+fn print_diagnostics(diags: &[open_nexys_core::Diagnostic]) -> (usize, usize) {
+    let mut errors = 0;
+    let mut warnings = 0;
+    let cwd = std::env::current_dir().unwrap_or_default();
+    for d in diags {
+        // Paths relative to where the user ran the command are much easier to read.
+        let mut d = d.clone();
+        if let Some(rel) = d.file.as_deref().and_then(|f| f.strip_prefix(&cwd).ok()) {
+            d.file = Some(rel.to_path_buf());
+        }
+        match d.severity {
+            Severity::Error => {
+                errors += 1;
+                eprintln!("{RED}{d}{RED:#}");
+            }
+            Severity::Warning => {
+                warnings += 1;
+                eprintln!("{YELLOW}{d}{YELLOW:#}");
+            }
+            Severity::Info => eprintln!("{d}"),
+        }
+    }
+    (errors, warnings)
+}
+
+fn cmd_check(input: InputArgs) -> Result<ExitCode, String> {
+    let project = load_project(&input)?;
+    let analysis = project.analyze();
+    let (errors, warnings) = print_diagnostics(&analysis.diagnostics);
+    if let Some(top) = &analysis.top {
+        let ports = analysis.scan.entity(top).map(|e| e.ports.len()).unwrap_or(0);
+        println!("top entity: {CYAN}{top}{CYAN:#} ({ports} ports), device {}", project.device.ise_part());
+    }
+    if errors == 0 {
+        println!("{GREEN}check passed{GREEN:#} ({warnings} warning{})", plural(warnings));
+        Ok(ExitCode::SUCCESS)
+    } else {
+        println!("{RED}{errors} error{}{RED:#}, {warnings} warning{}", plural(errors), plural(warnings));
+        Ok(ExitCode::FAILURE)
+    }
+}
+
+fn cmd_build(args: BuildArgs) -> Result<ExitCode, String> {
+    let mut project = load_project(&args.input)?;
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    if let Some(b) = args.tools.backend {
+        project.build.backend = b.into();
+    }
+    if let Some(o) = &args.output {
+        project.build.output = Some(cwd.join(o));
+    }
+    if let Some(d) = &args.out_dir {
+        project.build.out_dir = cwd.join(d);
+    }
+    match args.startup_clk {
+        Some(StartupArg::Jtag) => project.build.startup_clk = StartupClk::Jtag,
+        Some(StartupArg::Cclk) => project.build.startup_clk = StartupClk::Cclk,
+        None => {}
+    }
+    let tools = ToolPaths { ise: args.tools.ise_path.clone(), ..Default::default() };
+
+    let cancel = CancelToken::new();
+    let quiet = args.quiet;
+    let started = std::time::Instant::now();
+    let mut on_event = |ev: BuildEvent| match ev {
+        BuildEvent::StageStarted { name, index, total } => {
+            println!("{CYAN}[{}/{}] {name}{CYAN:#}", index + 1, total);
+        }
+        BuildEvent::Output { line, kind } => match kind {
+            LineKind::Error => eprintln!("{RED}{line}{RED:#}"),
+            LineKind::Warning => eprintln!("{YELLOW}{line}{YELLOW:#}"),
+            LineKind::Normal if !quiet => println!("{DIM}{line}{DIM:#}"),
+            LineKind::Normal => {}
+        },
+        BuildEvent::StageFinished { .. } => {}
+        BuildEvent::Info(msg) => {
+            if !quiet {
+                println!("{msg}");
+            }
+        }
+    };
+
+    match backend::check_and_build(&project, &tools, cancel, &mut on_event) {
+        Ok(outcome) => {
+            let _ = std::io::stdout().flush();
+            println!();
+            for (label, value) in &outcome.summary.utilization {
+                println!("  {label:<30} {value}");
+            }
+            match (outcome.summary.timing_met, &outcome.summary.max_frequency) {
+                (Some(true), f) => println!(
+                    "  {GREEN}timing met{GREEN:#}{}",
+                    f.as_ref().map(|f| format!(" (max {f})")).unwrap_or_default()
+                ),
+                (Some(false), _) => println!("  {RED}timing NOT met{RED:#}: see the .twr report"),
+                (None, _) => {}
+            }
+            println!(
+                "{GREEN}bitstream ready:{GREEN:#} {} ({:.0}s, {} warning{})",
+                outcome.bitstream.display(),
+                started.elapsed().as_secs_f64(),
+                outcome.summary.warnings,
+                plural(outcome.summary.warnings)
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(BuildError::Precheck(_)) => Err("the design has errors (listed above); nothing was built".into()),
+        Err(BuildError::StageFailed { stage, code, errors, hint }) => {
+            eprintln!();
+            eprintln!(
+                "{RED}{stage} failed{}{RED:#}",
+                code.map(|c| format!(" (exit code {c})")).unwrap_or_default()
+            );
+            if let Some(first) = errors.first() {
+                eprintln!("  first error: {first}");
+            }
+            if let Some(h) = hint {
+                eprintln!("  {CYAN}hint:{CYAN:#} {h}");
+            }
+            Ok(ExitCode::FAILURE)
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
+    let paths = ToolPaths { ise: tools.ise_path, ..Default::default() };
+    let kinds: Vec<BackendKind> = match tools.backend {
+        Some(b) => vec![b.into()],
+        None => BackendKind::ALL.to_vec(),
+    };
+    let mut any_ok = false;
+    for kind in kinds {
+        let status = backend::make_backend(kind, &paths).probe();
+        any_ok |= status.ok && kind == BackendKind::Ise;
+        let mark = if status.ok { format!("{GREEN}ok{GREEN:#}") } else { format!("{RED}--{RED:#}") };
+        println!("[{mark}] {} ({kind}): {}", kind.label(), status.summary);
+        for d in status.details {
+            println!("       {d}");
+        }
+    }
+    if !any_ok {
+        println!("\nTo build bitstreams today you need Xilinx ISE 14.7 WebPACK. See docs/INSTALL_ISE.md.");
+    }
+    Ok(if any_ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+fn cmd_init(dir: &Path, top: Option<String>, force: bool) -> Result<ExitCode, String> {
+    let dir = std::path::absolute(dir).map_err(|e| e.to_string())?;
+    let target = dir.join(PROJECT_FILE_NAME);
+    if target.exists() && !force {
+        return Err(format!("{} already exists (use --force to overwrite)", target.display()));
+    }
+    let mut sources = Vec::new();
+    let mut ucfs = Vec::new();
+    collect_files(&dir, 0, &mut sources, &mut ucfs);
+    sources.sort();
+    ucfs.sort();
+    if sources.is_empty() {
+        return Err(format!("no .vhd/.vhdl/.v files found in {}", dir.display()));
+    }
+    let mut project = Project::new(&dir);
+    project.name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+    project.sources = sources;
+    project.constraints = ucfs.first().cloned();
+    if ucfs.len() > 1 {
+        eprintln!("{YELLOW}warning:{YELLOW:#} several .ucf files found; using {}", ucfs[0].display());
+    }
+    let scan = vhdl::scan_files(&project.sources).map_err(|e| e.to_string())?;
+    project.top = top.or_else(|| scan.guess_top().map(|e| e.name.clone()));
+    if project.top.is_none() {
+        let names: Vec<_> = scan.top_candidates().iter().map(|e| e.name.clone()).collect();
+        eprintln!(
+            "{YELLOW}warning:{YELLOW:#} could not pick a top entity (candidates: {}); edit `top` in the file",
+            names.join(", ")
+        );
+    }
+    project.save(&target).map_err(|e| e.to_string())?;
+    println!("{GREEN}wrote{GREEN:#} {}", target.display());
+    print!("{}", project.to_toml());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn collect_files(dir: &Path, depth: usize, sources: &mut Vec<PathBuf>, ucfs: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if p.is_dir() {
+            // Skip build output and ISE's scratch directories.
+            if depth < 3
+                && !name.starts_with('.')
+                && !matches!(name.as_str(), "build" | "xst" | "_ngo" | "_xmsgs" | "iseconfig" | "ipcore_dir")
+            {
+                collect_files(&p, depth + 1, sources, ucfs);
+            }
+            continue;
+        }
+        match p.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase).as_deref() {
+            Some("vhd" | "vhdl" | "v") => sources.push(p),
+            Some("ucf") => ucfs.push(p),
+            _ => {}
+        }
+    }
+}
+
+fn cmd_info(path: &Path) -> Result<ExitCode, String> {
+    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let h = bitfile::parse_header(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("design:  {}", h.design);
+    println!("part:    {}", h.part);
+    println!("built:   {} {}", h.date, h.time);
+    println!("config:  {} bytes at offset {}", h.data_len, h.data_offset);
+    for (label, d) in [("Nexys 2 500K", Device::nexys2_500k()), ("Nexys 2 1200K", Device::nexys2_1200k())] {
+        if h.matches(&d.part, &d.package) {
+            println!("board:   {GREEN}{label}{GREEN:#}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 {
+        ""
+    } else {
+        "s"
+    }
+}

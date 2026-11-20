@@ -1,0 +1,76 @@
+# The open-source flow (no ISE)
+
+`open-nexys build --backend open` turns VHDL + UCF into a Nexys 2 `.bit` file using only
+open-source software:
+
+```
+ VHDL ──► GHDL + Yosys ──► netlist ──► open-nexys-fabric ─────────────────────────► .bit
+          synth_xilinx      (JSON)      pack → place → route → bitgen → self-check
+          -family xc3se
+```
+
+| Step | Tool | Notes |
+|---|---|---|
+| VHDL parsing, synthesis | [GHDL](https://github.com/ghdl/ghdl) + [Yosys](https://github.com/YosysHQ/yosys) | from [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) |
+| Device model, configuration-bit database | [Project Combine](https://codeberg.org/prjunnamed/prjcombine) | embedded; 0BSD/Apache-2.0 |
+| Packing, placement, routing | `open-nexys-fabric` | simulated annealing + negotiated-congestion router |
+| Bitstream writer | `open-nexys-fabric` | packet format per UG332 |
+| Self-check | `open-nexys-fabric` | re-simulates the bitstream against the netlist |
+
+## Setup
+
+1. Install the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)
+   (Linux and Windows builds are available) and put its `bin` folder on `PATH`, or set
+   `OPEN_NEXYS_YOSYS` to the `yosys` executable.
+2. `open-nexys doctor` should report the open backend as `ok`.
+3. Build with `open-nexys build --backend open`, or set `backend = "open"` in `nexys.toml`,
+   or pick *Open source* in the GUI.
+
+## How we know it is right
+
+The flow never saw a Nexys 2 board during development, so it was checked against
+ISE output and against itself:
+
+* **Database semantics vs. ISE.** A real ISE-built bitstream for an XC3S500E was decoded
+  with the database. Its IOB count matches ISE's map report exactly (23), and its slice
+  count nearly matches (344 configured vs. 340 occupied). LUT input order was checked on
+  all 38 single-input LUTs. The LED nets were traced through ISE's routing back to their
+  flip-flops. The IO, clock-buffer, bank and start-up settings the open flow writes are
+  the ones ISE wrote for the same pins, on the same IOB sites.
+* **Bitstream writer.** Re-encoding that ISE bitstream from its frames reproduces all
+  283,776 bytes exactly, including both CRCs. With a CCLK start-up, the open flow's
+  configuration registers equal ISE's (`COR = 0x31e5`).
+* **Self-check on every build.** After routing, the circuit is rebuilt *from the
+  configuration bits alone*: LUT tables and flip-flop modes are read back from the frames,
+  and every input is traced through the switches that are turned on. That circuit is then
+  simulated for 2,000 cycles next to a simulation of the Yosys netlist, with random
+  inputs. Every flip-flop and every output must agree on every cycle, or the build fails.
+  Deliberately corrupted LUT bits, routing switches and flip-flop init values are all caught.
+* **Tests.** `cargo test -p open-nexys-fabric` runs the flow on committed netlists and
+  re-parses the result with Project Combine's strict parser.
+
+**Still needed:** a test on real hardware. Please report what happens when you load an
+open-flow bitstream on your board.
+
+## Current limits
+
+| Area | Status |
+|---|---|
+| Logic | LUT1–LUT4 and flip-flops (sync/async set/reset, clock enable). Yosys runs with `-nocarry -nowidelut -nobram -nolutram -nosrl -nodsp`, so adders become LUT ripple logic and memories become flip-flops. |
+| Clocks | One or more clocks, each entering on a global clock pin (B8 is the 50 MHz oscillator) through a BUFG. No DCMs, no logic-generated clocks. |
+| IO | LVCMOS25 settings, 12 mA, slow slew (ISE's defaults). `PULLUP` / `PULLDOWN` / `KEEPER` from the UCF are honoured; `IOSTANDARD`, `DRIVE` and `SLEW` are not yet. Inputs and outputs only (no tristate/inout). |
+| Timing | **No timing analysis.** Fine for slow logic (LEDs, buttons, UART, PS/2, LCD); designs that push the 50 MHz clock should still use ISE. |
+| Device | XC3S500E-FG320 (Nexys 2 500K). The 1200K should only need its IDCODE (already in the table) and testing. |
+
+## Debugging tools
+
+`s3e-tool` (built with the workspace) inspects any Spartan-3E bitstream:
+
+```
+s3e-tool stats design.bit       # used tiles per type
+s3e-tool decode design.bit      # every configured feature, per tile
+s3e-tool trace design.bit       # follow routing back from IO outputs (TRACE=wire names)
+s3e-tool roundtrip design.bit   # parse + re-encode, must be byte-identical
+s3e-tool regs design.bit        # COR/CTL/IDCODE
+s3e-tool pnr net.json pins.ucf out.bit   # run the open flow on a Yosys netlist
+```

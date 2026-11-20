@@ -1,0 +1,96 @@
+//! End-to-end tests of the open flow on committed Yosys netlists (CI has no Yosys).
+//!
+//! Each design is packed, placed, routed and turned into a bitstream; the flow's own
+//! self-check rebuilds the circuit from the configuration bits and simulates it against
+//! the netlist. The bitstream is then re-parsed with Project Combine's (strict) parser and
+//! re-encoded, which must reproduce it byte for byte.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use open_nexys_fabric::{Fabric, bit_payload, pnr, write};
+
+fn fabric() -> &'static Fabric {
+    static F: OnceLock<Fabric> = OnceLock::new();
+    F.get_or_init(|| Fabric::load().expect("database loads"))
+}
+
+fn pins(ucf: &str) -> (HashMap<String, String>, HashMap<String, String>) {
+    let mut pins = HashMap::new();
+    let mut pulls = HashMap::new();
+    let text: String = ucf.lines().map(|l| l.split('#').next().unwrap()).collect::<Vec<_>>().join(" ");
+    for stmt in text.split(';') {
+        let t: Vec<&str> = stmt.split_whitespace().collect();
+        if t.len() >= 5 && t[0] == "NET" && t[2] == "LOC" {
+            pins.insert(t[1].trim_matches('"').to_string(), t[4].trim_matches('"').to_string());
+        }
+        if t.len() >= 3 && t[0] == "NET" && t.contains(&"PULLUP") {
+            pulls.insert(t[1].trim_matches('"').to_string(), "PULLUP".to_string());
+        }
+    }
+    (pins, pulls)
+}
+
+/// The flow builds a ~300 MB routing graph; run one flow at a time.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static M: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    M.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn build(name: &str, sim_cycles: usize) -> pnr::Output {
+    let _g = serial();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/designs/");
+    let json = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
+    let ucf = std::fs::read_to_string(format!("{dir}{name}.ucf")).unwrap();
+    let (pins, pulls) = pins(&ucf);
+    let opts = pnr::Options { sim_cycles, pulls, ..Default::default() };
+    pnr::run(fabric(), &json, Some(name), &pins, &opts, &mut |_| {}).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn reparse(bit: &[u8]) {
+    let (part, payload) = bit_payload(bit).unwrap();
+    assert_eq!(part, "3s500efg320");
+    let (_, chip) = fabric().device("xc3s500e").unwrap();
+    let edev = chip.expand_grid(&fabric().db.int);
+    // Panics on any unexpected packet; CRC errors are reported by the parser.
+    let bs = edev.parse_bitstream(payload, None);
+    assert_eq!(write::encode(&bs), payload, "re-encoding must be byte-identical");
+}
+
+#[test]
+fn blinky_open_flow() {
+    let out = build("blinky", 500);
+    assert_eq!(out.summary.ffs, 32);
+    assert_eq!(out.pins["clk"], "B8");
+    reparse(&out.bit);
+}
+
+#[test]
+fn stress_open_flow() {
+    // Outputs change every cycle here, so the self-check is meaningful.
+    let out = build("stress", 2000);
+    assert_eq!(out.summary.ios, 23);
+    reparse(&out.bit);
+}
+
+#[test]
+fn reports_missing_pin() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/designs/");
+    let json = std::fs::read_to_string(format!("{dir}blinky.json")).unwrap();
+    let (mut pins, _) = pins(&std::fs::read_to_string(format!("{dir}blinky.ucf")).unwrap());
+    pins.remove("led<3>");
+    let _g = serial();
+    let err = pnr::run(fabric(), &json, None, &pins, &Default::default(), &mut |_| {}).err().unwrap();
+    assert!(err.contains("led<3>") && err.contains("LOC"), "{err}");
+}
+
+#[test]
+fn rejects_non_clock_pin_for_clock() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/designs/");
+    let json = std::fs::read_to_string(format!("{dir}blinky.json")).unwrap();
+    let (mut pins, _) = pins(&std::fs::read_to_string(format!("{dir}blinky.ucf")).unwrap());
+    pins.insert("clk".into(), "L15".into());
+    let _g = serial();
+    let err = pnr::run(fabric(), &json, None, &pins, &Default::default(), &mut |_| {}).err().unwrap();
+    assert!(err.contains("global clock pin"), "{err}");
+}

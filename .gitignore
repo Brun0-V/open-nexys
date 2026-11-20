@@ -1,0 +1,5 @@
+/target
+build/
+*.bit
+!examples/**/*.bit
+/dist

@@ -1,0 +1,17 @@
+[package]
+name = "open-nexys-fabric"
+description = "Spartan-3E fabric model, bitstream reader/writer for the open Open Nexys flow"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+prjcombine-virtex2.workspace = true
+prjcombine-interconnect.workspace = true
+prjcombine-types.workspace = true
+prjcombine-entity.workspace = true
+bincode = "2.0"
+zstd = "0.13"
+serde_json = "1"

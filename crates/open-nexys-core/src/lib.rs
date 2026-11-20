@@ -1,0 +1,23 @@
+//! Core of the Open Nexys toolchain.
+//!
+//! This crate knows nothing about terminals or windows: it models a project
+//! (VHDL sources + a UCF file targeting the Nexys 2), performs fast sanity
+//! checks before handing the design to a toolchain, and drives a pluggable
+//! [`backend::Backend`] that turns the design into a `.bit` file.
+
+pub mod backend;
+pub mod check;
+pub mod device;
+pub mod diagnostics;
+pub mod project;
+pub mod runner;
+pub mod ucf;
+pub mod util;
+pub mod vhdl;
+
+pub use backend::{Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest};
+pub use device::Device;
+pub use diagnostics::{Diagnostic, Severity};
+pub use project::Project;
+pub use runner::CancelToken;
+pub mod bitfile;

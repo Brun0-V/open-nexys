@@ -1,0 +1,8 @@
+[project]
+name = "blinky"
+top = "blinky"
+sources = ["blinky.vhd"]
+constraints = "nexys2.ucf"
+
+[build]
+startup_clk = "jtag"

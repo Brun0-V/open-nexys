@@ -1,0 +1,24 @@
+# Pins taken from known-good Nexys 2 projects (any user IO works for the self-check).
+NET "clk"    LOC = "B8";
+NET "btn"    LOC = "B18";
+NET "ina<0>" LOC = "R12";
+NET "ina<1>" LOC = "P11";
+NET "ina<2>" LOC = "K13";
+NET "ina<3>" LOC = "L15";
+NET "ina<4>" LOC = "K12";
+NET "ina<5>" LOC = "L17";
+NET "led<0>" LOC = "J14";
+NET "led<1>" LOC = "J15";
+NET "led<2>" LOC = "K15";
+NET "led<3>" LOC = "K14";
+NET "led<4>" LOC = "E17";
+NET "led<5>" LOC = "P15";
+NET "led<6>" LOC = "F4";
+NET "led<7>" LOC = "R4";
+NET "an<0>"  LOC = "F17";
+NET "an<1>"  LOC = "H17";
+NET "an<2>"  LOC = "C18";
+NET "an<3>"  LOC = "F15";
+NET "aux<0>" LOC = "L16";
+NET "aux<1>" LOC = "M14";
+NET "aux<2>" LOC = "M15";

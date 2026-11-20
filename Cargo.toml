@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = ["crates/open-nexys-core", "crates/open-nexys-cli", "crates/open-nexys-gui", "crates/open-nexys-fabric"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Brun0-V/open-nexys"
+rust-version = "1.85"
+
+[workspace.dependencies]
+open-nexys-core = { path = "crates/open-nexys-core" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "1"
+open-nexys-fabric = { path = "crates/open-nexys-fabric" }
+# Project Combine (device + bitstream database). Pinned: the embedded database must match.
+prjcombine-virtex2 = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }
+prjcombine-interconnect = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }
+prjcombine-types = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }
+prjcombine-entity = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }
+
+# The routing graph has millions of edges; keep debug builds and tests usable.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.open-nexys-fabric]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
