@@ -46,6 +46,12 @@ ISE output and against itself:
   simulated for 2,000 cycles next to a simulation of the Yosys netlist, with random
   inputs. Every flip-flop and every output must agree on every cycle, or the build fails.
   Deliberately corrupted LUT bits, routing switches and flip-flop init values are all caught.
+* **Side by side with ISE.** A real Nexys 2 project (PS/2 keyboard → LEDs + 16x2 LCD,
+  three VHDL files) was built with both ISE and the open flow. `s3e-tool compare` rebuilt
+  both bitstreams into gate-level circuits *from their configuration bits*, including ISE's
+  carry chains, F5 muxes, SRL16 shift registers and IOB flip-flops. It then simulated
+  4.3 million cycles of a virtual keyboard typing. All 123 output changes (LCD
+  initialization, LCD writes, LEDs showing each key's ASCII code) matched cycle for cycle.
 * **Tests.** `cargo test -p open-nexys-fabric` runs the flow on committed netlists and
   re-parses the result with Project Combine's strict parser.
 
@@ -73,4 +79,5 @@ s3e-tool trace design.bit       # follow routing back from IO outputs (TRACE=wir
 s3e-tool roundtrip design.bit   # parse + re-encode, must be byte-identical
 s3e-tool regs design.bit        # COR/CTL/IDCODE
 s3e-tool pnr net.json pins.ucf out.bit   # run the open flow on a Yosys netlist
+s3e-tool compare a.bit b.bit pins.ucf stim.txt CYCLES   # simulate two bitstreams side by side
 ```

@@ -3,6 +3,9 @@ use open_nexys_fabric::{Fabric, bit_payload, decode::Decoder};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("compare") {
+        return compare(&args[2..]);
+    }
     if args.get(1).map(String::as_str) == Some("pnr") {
         // s3e-tool pnr NETLIST.json FILE.ucf OUT.bit
         let json = std::fs::read_to_string(&args[2])?;
@@ -137,12 +140,181 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        "fwd" => {
+            // Follow routing forward from FROM (wire name suffix) through switches that are on.
+            let g = open_nexys_fabric::graph::RoutingGraph::build(&edev);
+            let from = std::env::var("FROM").unwrap_or_default();
+            let start: Vec<u32> =
+                (0..g.wires.len() as u32).filter(|&n| g.name(&edev, n).ends_with(&from)).collect();
+            let mut stack: Vec<(u32, usize)> = start.into_iter().map(|n| (n, 0)).collect();
+            let mut seen = std::collections::HashSet::new();
+            while let Some((n, d)) = stack.pop() {
+                if !seen.insert(n) || d > 40 {
+                    continue;
+                }
+                let on_in: Vec<u32> =
+                    g.fanin[n as usize].iter().copied().filter(|&e| g.edge_on(&bs, e)).collect();
+                let perm_in = g.fanin[n as usize].iter().filter(|&&e| g.is_permanent(e)).count();
+                println!(
+                    "{}{} (fanin: {} on, {} permanent, {} total)",
+                    "  ".repeat(d),
+                    g.name(&edev, n),
+                    on_in.len(),
+                    perm_in,
+                    g.fanin[n as usize].len()
+                );
+                for &e in &g.fanout[n as usize] {
+                    if g.edge_on(&bs, e) || (g.is_permanent(e) && d < 3) {
+                        stack.push((g.edges[e as usize].to, d + 1));
+                    }
+                }
+            }
+        }
         "regs" => {
             for (r, v) in &bs.regs {
                 println!("{r:?} = {v:#010x}");
             }
         }
         _ => eprintln!("unknown command {cmd}"),
+    }
+    Ok(())
+}
+
+/// s3e-tool compare A.bit B.bit PINS.ucf STIM.txt CYCLES
+///
+/// STIM: `inputs a b c` on the first line, then `CYCLE PORT VALUE` lines (sorted).
+/// Every UCF net that is not an input (and not on the clock pin B8) is compared.
+fn compare(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    use open_nexys_fabric::pnr::gatesim::{Circuit, pad_bel};
+    let [a, b, ucf, stim, cycles] = args else {
+        return Err("usage: s3e-tool compare A.bit B.bit PINS.ucf STIM.txt CYCLES".into());
+    };
+    let cycles: usize = cycles.parse()?;
+    let ucf = std::fs::read_to_string(ucf)?;
+    let mut pins: Vec<(String, String)> = Vec::new();
+    for stmt in ucf.lines().map(|l| l.split('#').next().unwrap()).collect::<Vec<_>>().join(" ").split(';') {
+        let t: Vec<&str> = stmt.split_whitespace().collect();
+        if t.len() >= 5 && t[0].eq_ignore_ascii_case("NET") && t[2].eq_ignore_ascii_case("LOC") {
+            pins.push((t[1].trim_matches('"').to_string(), t[4].trim_matches('"').to_string()));
+        }
+    }
+    let stim_text = std::fs::read_to_string(stim)?;
+    let mut lines = stim_text.lines();
+    let input_names: Vec<String> =
+        lines.next().unwrap_or("").split_whitespace().skip(1).map(str::to_string).collect();
+    let mut events: Vec<(usize, usize, bool)> = Vec::new();
+    for l in lines {
+        let t: Vec<&str> = l.split_whitespace().collect();
+        if t.len() == 3 {
+            let idx = input_names.iter().position(|n| n == t[1]).ok_or("unknown input in stimulus")?;
+            events.push((t[0].parse()?, idx, t[2] == "1"));
+        }
+    }
+    let fabric = Fabric::load()?;
+    let (_, chip) = fabric.device("xc3s500e")?;
+    let edev = chip.expand_grid(&fabric.db.int);
+    let g = open_nexys_fabric::graph::RoutingGraph::build(&edev);
+    let mut ins = Vec::new();
+    let mut outs = Vec::new();
+    for (net, pin) in &pins {
+        if pin.eq_ignore_ascii_case("B8") {
+            continue;
+        }
+        let bel = pad_bel(&fabric, &edev, "xc3s500e", "fg320", pin)?;
+        if input_names.contains(net) {
+            ins.push((net.clone(), bel));
+        } else {
+            outs.push((net.clone(), bel));
+        }
+    }
+    // Inputs in stimulus order.
+    ins.sort_by_key(|(n, _)| input_names.iter().position(|x| x == n));
+    let mut traces = Vec::new();
+    for file in [a, b] {
+        let data = std::fs::read(file)?;
+        let (_, payload) = bit_payload(&data)?;
+        let bs = edev.parse_bitstream(payload, None);
+        let c = Circuit::extract(&edev, &g, &bs, &ins, &outs).map_err(|e| format!("{file}: {e}"))?;
+        let (n, f) = c.stats();
+        let t = std::time::Instant::now();
+        let mut ev = 0;
+        let mut changes: Vec<(usize, usize, bool)> = Vec::new();
+        let mut last: Vec<Option<bool>> = vec![None; outs.len()];
+        c.run(
+            cycles,
+            &mut |cyc, v| {
+                while ev < events.len() && events[ev].0 <= cyc {
+                    v[events[ev].1] = events[ev].2;
+                    ev += 1;
+                }
+            },
+            &mut |cyc, o| {
+                for (i, &x) in o.iter().enumerate() {
+                    if last[i] != Some(x) {
+                        changes.push((cyc, i, x));
+                        last[i] = Some(x);
+                    }
+                }
+            },
+        );
+        println!(
+            "{file}: {n} nodes, {f} flip-flops in the output cone; {cycles} cycles in {:.1}s; {} output changes",
+            t.elapsed().as_secs_f64(),
+            changes.len()
+        );
+        if let Ok(dir) = std::env::var("DUMP") {
+            let name = std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into_owned();
+            let text: String =
+                changes.iter().map(|c| format!("{} {} {}\n", c.0, outs[c.1].0, c.2 as u8)).collect();
+            std::fs::write(format!("{dir}/{name}.changes"), text)?;
+        }
+        traces.push(changes);
+    }
+    let (ta, tb) = (&traces[0], &traces[1]);
+    match ta.iter().zip(tb.iter()).position(|(x, y)| x != y) {
+        None if ta.len() == tb.len() => {
+            println!("IDENTICAL: all {} output changes match cycle for cycle", ta.len());
+            let mut per: Vec<usize> = vec![0; outs.len()];
+            for &(_, i, _) in ta {
+                per[i] += 1;
+            }
+            for (i, (n, _)) in outs.iter().enumerate() {
+                print!("{n}:{} ", per[i]);
+            }
+            println!();
+            let mut fin = vec![false; outs.len()];
+            for &(_, i, v) in ta {
+                fin[i] = v;
+            }
+            let led: String = (0..8)
+                .rev()
+                .map(|k| {
+                    outs.iter()
+                        .position(|(n, _)| *n == format!("led<{k}>"))
+                        .map(|i| if fin[i] { '1' } else { '0' })
+                        .unwrap_or('?')
+                })
+                .collect();
+            println!("final LEDs: {led}");
+        }
+        pos => {
+            let i = pos.unwrap_or(ta.len().min(tb.len()));
+            println!(
+                "DIFFERENT at change #{i}: A={:?} B={:?}",
+                ta.get(i).map(|x| (x.0, &outs[x.1].0, x.2)),
+                tb.get(i).map(|x| (x.0, &outs[x.1].0, x.2))
+            );
+            for (label, t) in [("A", ta), ("B", tb)] {
+                let shown: Vec<String> = t
+                    .iter()
+                    .skip(i.saturating_sub(2))
+                    .take(24)
+                    .map(|x| format!("{}:{}={}", x.0, outs[x.1].0, x.2 as u8))
+                    .collect();
+                println!("{label}: {}", shown.join("  "));
+            }
+            std::process::exit(1);
+        }
     }
     Ok(())
 }

@@ -55,9 +55,9 @@ pub struct BitCircuit {
     pub outputs: Vec<(String, Pin)>,
 }
 
-struct Reader<'a> {
-    edev: &'a ExpandedDevice<'a>,
-    bs: &'a Bitstream,
+pub(crate) struct Reader<'a> {
+    pub edev: &'a ExpandedDevice<'a>,
+    pub bs: &'a Bitstream,
 }
 
 impl Reader<'_> {
@@ -77,7 +77,16 @@ impl Reader<'_> {
         (b, &db.bel_classes[c], self.edev.tile_bits(tcrd).into_values().collect())
     }
 
-    fn bits(&self, bel: BelCoord, name: &str) -> u64 {
+    pub(crate) fn has_attr(&self, bel: BelCoord, name: &str) -> bool {
+        let (b, class, _) = self.bel(bel);
+        class
+            .attributes
+            .iter()
+            .find(|(_, a)| a.name == name)
+            .is_some_and(|(aid, _)| b.attributes.get(aid).is_some())
+    }
+
+    pub(crate) fn bits(&self, bel: BelCoord, name: &str) -> u64 {
         let (b, class, rects) = self.bel(bel);
         let Some((aid, _)) = class.attributes.iter().find(|(_, a)| a.name == name) else { return 0 };
         match b.attributes.get(aid) {
@@ -89,7 +98,7 @@ impl Reader<'_> {
         }
     }
 
-    fn enum_val(&self, bel: BelCoord, name: &str) -> String {
+    pub(crate) fn enum_val(&self, bel: BelCoord, name: &str) -> String {
         let db = self.edev.egrid.db;
         let (b, class, rects) = self.bel(bel);
         let Some((aid, ca)) = class.attributes.iter().find(|(_, a)| a.name == name) else {
@@ -109,7 +118,7 @@ impl Reader<'_> {
             .unwrap_or_default()
     }
 
-    fn input_inverted(&self, bel: BelCoord, pin: &str) -> bool {
+    pub(crate) fn input_inverted(&self, bel: BelCoord, pin: &str) -> bool {
         let (b, class, rects) = self.bel(bel);
         let Some((id, ..)) = class.inputs.iter().find(|(_, n, ..)| *n == pin) else { return false };
         match b.inputs.get(id) {

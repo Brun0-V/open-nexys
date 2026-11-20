@@ -8,6 +8,7 @@
 //! Configuration choices (IO standards, slice modes, start-up settings) follow what
 //! ISE writes for the same primitives; see `docs/OPEN_FLOW.md`.
 
+pub mod gatesim;
 pub mod netlist;
 pub mod pack;
 pub mod place;
