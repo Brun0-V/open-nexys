@@ -31,3 +31,37 @@ jobs:
         run: cargo test --workspace --locked
       - name: Check the example project
         run: cargo run --locked -p open-nexys -- check examples/blinky
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the CLI the extension drives
+        working-directory: .
+        run: cargo build --locked -p open-nexys
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Package
+        run: npm run package
+      - name: Integration tests (real VS Code under Xvfb)
+        run: |
+          sudo apt-get install -y xvfb > /dev/null
+          xvfb-run -a npm run test:integration
+        env:
+          OPEN_NEXYS_CLI: ${{ github.workspace }}/target/debug/open-nexys
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: editors/vscode/*.vsix

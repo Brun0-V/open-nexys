@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Xilinx UCF",
+  "scopeName": "source.ucf",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#statement-keyword" },
+    { "include": "#attribute" },
+    { "include": "#string" },
+    { "include": "#number" },
+    { "match": ";", "name": "punctuation.terminator.ucf" },
+    { "match": "\\|", "name": "keyword.operator.ucf" },
+    { "match": "=", "name": "keyword.operator.assignment.ucf" }
+  ],
+  "repository": {
+    "comment": { "match": "#.*$", "name": "comment.line.number-sign.ucf" },
+    "statement-keyword": {
+      "match": "(?i)\\b(NET|INST|PIN|TIMESPEC|TIMEGRP|CONFIG|AREA_GROUP|NODE)\\b",
+      "name": "keyword.control.ucf"
+    },
+    "attribute": {
+      "match": "(?i)\\b(LOC|IOSTANDARD|DRIVE|SLEW|PULLUP|PULLDOWN|KEEPER|PERIOD|TNM_NET|TNM|TIG|OFFSET|IN|OUT|BEFORE|AFTER|HIGH|LOW|CLOCK_DEDICATED_ROUTE|FROM|TO|MAXDELAY|FAST|SLOW|IOB|PROHIBIT|RLOC|BEL|CONFIG_VOLTAGE|CFGBVS|VCCAUX|FALSE|TRUE)\\b",
+      "name": "support.type.property-name.ucf"
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.ucf",
+      "patterns": [
+        { "match": "^[A-Va-v][0-9]{1,2}$", "name": "constant.other.pin.ucf" },
+        { "match": "<\\d+>", "name": "constant.numeric.index.ucf" }
+      ]
+    },
+    "number": {
+      "match": "\\b\\d+(\\.\\d+)?\\s*(ns|ps|us|ms|MHz|kHz|Hz|%)?\\b",
+      "name": "constant.numeric.ucf"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.3.0
+
+First release.
+
+- Build, check and program Nexys 2 designs: commands, status bar, Ctrl+Shift+B tasks.
+- Problems-panel diagnostics from the design checks (on every save) and from ISE, GHDL and Yosys.
+- Program the FPGA or the Platform Flash over USB; `.mcs` images; right-click actions on `.bit` files.
+- Clock (DCM) and block RAM/ROM generators.
+- UCF syntax highlighting.
+- Downloads the `open-nexys` CLI from GitHub releases when it is not installed.

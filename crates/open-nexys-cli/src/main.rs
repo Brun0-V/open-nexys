@@ -20,8 +20,63 @@ const DIM: Style = Style::new().dimmed();
 #[derive(Parser)]
 #[command(name = "open-nexys", version, about = "Build .bit files for the Digilent Nexys 2 from VHDL + UCF")]
 struct Cli {
+    /// Machine-readable output: one JSON event per line (for editor integrations)
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     command: Cmd,
+}
+
+static JSON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn json_mode() -> bool {
+    JSON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Print one JSON event line.
+fn emit(v: serde_json::Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{v}");
+    let _ = out.flush();
+}
+
+fn severity_str(s: Severity) -> &'static str {
+    match s {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+    }
+}
+
+/// Find the file a tool message refers to: absolute paths as is, otherwise a project
+/// file with the same name, otherwise relative to the project root.
+fn resolve_file(project: &Project, f: &Path) -> PathBuf {
+    if f.is_absolute() {
+        return f.to_path_buf();
+    }
+    let name = f.file_name();
+    project
+        .sources
+        .iter()
+        .chain(project.constraints.iter())
+        .find(|p| p.file_name() == name)
+        .cloned()
+        .unwrap_or_else(|| project.root.join(f))
+}
+
+fn emit_diagnostic(project: Option<&Project>, d: &open_nexys_core::Diagnostic, source: &str) {
+    let file = d.file.as_ref().map(|f| match project {
+        Some(p) => resolve_file(p, f),
+        None => f.clone(),
+    });
+    emit(serde_json::json!({
+        "event": "diagnostic",
+        "severity": severity_str(d.severity),
+        "file": file.map(|f| f.display().to_string()),
+        "line": d.line,
+        "message": d.message,
+        "source": source,
+    }));
 }
 
 #[derive(Subcommand)]
@@ -237,6 +292,7 @@ impl From<BackendArg> for BackendKind {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    JSON.store(cli.json, std::sync::atomic::Ordering::Relaxed);
     let result = match cli.command {
         Cmd::Build(args) => cmd_build(args),
         Cmd::Check(input) => cmd_check(input),
@@ -250,7 +306,11 @@ fn main() -> ExitCode {
     match result {
         Ok(code) => code,
         Err(msg) => {
-            eprintln!("{RED}error:{RED:#} {msg}");
+            if json_mode() {
+                emit(serde_json::json!({"event": "result", "ok": false, "error": msg}));
+            } else {
+                eprintln!("{RED}error:{RED:#} {msg}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -325,6 +385,28 @@ fn print_diagnostics(diags: &[open_nexys_core::Diagnostic]) -> (usize, usize) {
 fn cmd_check(input: InputArgs) -> Result<ExitCode, String> {
     let project = load_project(&input)?;
     let analysis = project.analyze();
+    if json_mode() {
+        for d in &analysis.diagnostics {
+            emit_diagnostic(Some(&project), d, "check");
+        }
+        let entity = analysis.top.as_deref().and_then(|t| analysis.scan.entity(t));
+        let errors = analysis.diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
+        emit(serde_json::json!({
+            "event": "result",
+            "ok": errors == 0,
+            "top": analysis.top,
+            "device": project.device.ise_part(),
+            "backend": project.build.backend.to_string(),
+            "bitstream": analysis.top.as_deref().map(|t| project.output_bit(t).display().to_string()),
+            "entities": analysis.scan.entities.iter().map(|e| e.name.clone()).collect::<Vec<_>>(),
+            "ports": entity.map(|e| e.ports.iter().map(|p| serde_json::json!({
+                "name": p.name,
+                "dir": format!("{:?}", p.dir).to_ascii_lowercase(),
+                "range": p.range,
+            })).collect::<Vec<_>>()),
+        }));
+        return Ok(if errors == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+    }
     let (errors, warnings) = print_diagnostics(&analysis.diagnostics);
     if let Some(top) = &analysis.top {
         let ports = analysis.scan.entity(top).map(|e| e.ports.len()).unwrap_or(0);
@@ -361,6 +443,9 @@ fn cmd_build(args: BuildArgs) -> Result<ExitCode, String> {
     let cancel = CancelToken::new();
     let quiet = args.quiet;
     let started = std::time::Instant::now();
+    if json_mode() {
+        return build_json(&project, &tools, cancel, started);
+    }
     let mut on_event = |ev: BuildEvent| match ev {
         BuildEvent::StageStarted { name, index, total } => {
             println!("{CYAN}[{}/{}] {name}{CYAN:#}", index + 1, total);
@@ -423,6 +508,7 @@ fn cmd_build(args: BuildArgs) -> Result<ExitCode, String> {
 }
 
 fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
+    use open_nexys_core::program::{find_tool, ProgramOptions, ToolKind};
     let paths = ToolPaths { ise: tools.ise_path, ..Default::default() };
     let kinds: Vec<BackendKind> = match tools.backend {
         Some(b) => vec![b.into()],
@@ -431,15 +517,37 @@ fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
     let mut any_ok = false;
     for kind in kinds {
         let status = backend::make_backend(kind, &paths).probe();
-        any_ok |= status.ok && kind == BackendKind::Ise;
+        any_ok |= status.ok;
+        if json_mode() {
+            emit(
+                serde_json::json!({"event": "toolchain", "backend": kind.to_string(), "label": kind.label(),
+                "ok": status.ok, "summary": status.summary, "details": status.details}),
+            );
+            continue;
+        }
         let mark = if status.ok { format!("{GREEN}ok{GREEN:#}") } else { format!("{RED}--{RED:#}") };
         println!("[{mark}] {} ({kind}): {}", kind.label(), status.summary);
         for d in status.details {
             println!("       {d}");
         }
     }
-    if !any_ok {
-        println!("\nTo build bitstreams today you need Xilinx ISE 14.7 WebPACK. See docs/INSTALL_ISE.md.");
+    let popts = ProgramOptions::default();
+    for t in [ToolKind::OpenFpgaLoader, ToolKind::Adept] {
+        let found = find_tool(t, &popts);
+        if json_mode() {
+            emit(serde_json::json!({"event": "programmer", "tool": t.to_string(),
+                "path": found.as_ref().map(|p| p.display().to_string())}));
+        } else {
+            match &found {
+                Some(p) => println!("[{GREEN}ok{GREEN:#}] programmer {t}: {}", p.display()),
+                None => println!("[{RED}--{RED:#}] programmer {t}: not found"),
+            }
+        }
+    }
+    if json_mode() {
+        emit(serde_json::json!({"event": "result", "ok": any_ok}));
+    } else if !any_ok {
+        println!("\nNo toolchain found: install ISE 14.7 WebPACK (docs/INSTALL_ISE.md) or OSS CAD Suite (docs/OPEN_FLOW.md).");
     }
     Ok(if any_ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
@@ -564,8 +672,20 @@ fn cmd_program(args: ProgramArgs) -> Result<ExitCode, String> {
     };
     let target = if args.flash { Target::Flash } else { Target::Fpga };
     let cancel = CancelToken::new();
-    let report = program::program(&bit, target, &opts, &cancel, &mut |l| println!("{DIM}{l}{DIM:#}"))
-        .map_err(|e| e.to_string())?;
+    let report = program::program(&bit, target, &opts, &cancel, &mut |l| {
+        if json_mode() {
+            emit(serde_json::json!({"event": "log", "level": "info", "line": l}));
+        } else {
+            println!("{DIM}{l}{DIM:#}");
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    if json_mode() {
+        emit(serde_json::json!({"event": "result", "ok": true, "tool": report.tool.to_string(),
+            "device": report.device.name, "file": report.file.display().to_string(),
+            "target": if args.flash { "flash" } else { "fpga" }}));
+        return Ok(ExitCode::SUCCESS);
+    }
     match target {
         Target::Fpga => println!(
             "{GREEN}FPGA configured{GREEN:#} with {} via {} ({})",
@@ -658,4 +778,68 @@ fn cmd_ip(ip: IpCmd) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn build_json(
+    project: &Project,
+    tools: &ToolPaths,
+    cancel: CancelToken,
+    started: std::time::Instant,
+) -> Result<ExitCode, String> {
+    let mut on_event = |ev: BuildEvent| match ev {
+        BuildEvent::StageStarted { name, index, total } => {
+            emit(serde_json::json!({"event": "stage", "name": name, "index": index, "total": total}))
+        }
+        BuildEvent::Output { line, kind } => {
+            let level = match kind {
+                LineKind::Error => "error",
+                LineKind::Warning => "warning",
+                LineKind::Normal => "info",
+            };
+            if let Some(d) = open_nexys_core::diagnostics::parse_tool_line(&line) {
+                emit_diagnostic(Some(project), &d, "build");
+            }
+            emit(serde_json::json!({"event": "log", "level": level, "line": line}));
+        }
+        BuildEvent::StageFinished { name, ok } => {
+            emit(serde_json::json!({"event": "stage_done", "name": name, "ok": ok}))
+        }
+        BuildEvent::Info(line) => emit(serde_json::json!({"event": "log", "level": "info", "line": line})),
+    };
+    let result = backend::check_and_build(project, tools, cancel, &mut on_event);
+    let seconds = started.elapsed().as_secs_f64();
+    match result {
+        Ok(o) => {
+            emit(serde_json::json!({
+                "event": "result",
+                "ok": true,
+                "bitstream": o.bitstream.display().to_string(),
+                "seconds": seconds,
+                "warnings": o.summary.warnings,
+                "utilization": o.summary.utilization.iter().map(|(k, v)| serde_json::json!({"label": k, "value": v})).collect::<Vec<_>>(),
+                "timing_met": o.summary.timing_met,
+                "max_frequency": o.summary.max_frequency,
+            }));
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(BuildError::StageFailed { stage, errors, hint, .. }) => {
+            emit(serde_json::json!({
+                "event": "result", "ok": false, "seconds": seconds, "stage": stage,
+                "error": errors.first().cloned().unwrap_or_else(|| format!("{stage} failed")),
+                "hint": hint,
+            }));
+            Ok(ExitCode::FAILURE)
+        }
+        Err(BuildError::Precheck(_)) => {
+            emit(serde_json::json!({"event": "result", "ok": false, "seconds": seconds, "stage": "check",
+                "error": "the design has errors; nothing was built"}));
+            Ok(ExitCode::FAILURE)
+        }
+        Err(e) => {
+            emit(
+                serde_json::json!({"event": "result", "ok": false, "seconds": seconds, "error": e.to_string()}),
+            );
+            Ok(ExitCode::FAILURE)
+        }
+    }
 }

@@ -1,4 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#db2777"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">ON</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="26" fill="#db2777"/>
+  <defs>
+    <clipPath id="over"><polygon points="56,34 86,34 86,64 56,64"/></clipPath>
+  </defs>
+  <g><polygon points="46.00,52.00 116.00,46.00 104.83,53.48 56.93,57.59" fill="#eef0f3"/>
+<polygon points="56.93,57.59 104.83,53.48 93.67,60.96 67.86,63.17" fill="#7d8492"/>
+<polygon points="116.00,46.00 82.00,112.00 81.57,98.65 104.83,53.48" fill="#ffffff"/>
+<polygon points="104.83,53.48 81.57,98.65 81.14,85.29 93.67,60.96" fill="#b4bac4"/>
+<polygon points="82.00,112.00 46.00,52.00 56.93,57.59 81.57,98.65" fill="#d9dce1"/>
+<polygon points="81.57,98.65 56.93,57.59 67.86,63.17 81.14,85.29" fill="#4d5361"/>
+<polygon points="46.00,52.00 116.00,46.00 82.00,112.00" fill="none" stroke="#3b0a24" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="67.86,63.17 93.67,60.96 81.14,85.29" fill="none" stroke="#3b0a24" stroke-width="1.6" stroke-linejoin="round"/></g>
+  <g><polygon points="14.00,96.00 50.00,20.00 50.65,33.82 25.17,87.60" fill="#ffffff"/>
+<polygon points="25.17,87.60 50.65,33.82 51.29,47.64 36.34,79.21" fill="#c9cdd4"/>
+<polygon points="50.00,20.00 88.00,84.00 77.54,79.11 50.65,33.82" fill="#e5e7eb"/>
+<polygon points="50.65,33.82 77.54,79.11 67.08,74.22 51.29,47.64" fill="#8b919c"/>
+<polygon points="88.00,84.00 14.00,96.00 25.17,87.60 77.54,79.11" fill="#f3f4f6"/>
+<polygon points="77.54,79.11 25.17,87.60 36.34,79.21 67.08,74.22" fill="#5b6170"/>
+<polygon points="14.00,96.00 50.00,20.00 88.00,84.00" fill="none" stroke="#3b0a24" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="36.34,79.21 51.29,47.64 67.08,74.22" fill="none" stroke="#3b0a24" stroke-width="1.6" stroke-linejoin="round"/></g>
+  <g clip-path="url(#over)"><polygon points="46.00,52.00 116.00,46.00 104.83,53.48 56.93,57.59" fill="#eef0f3"/>
+<polygon points="56.93,57.59 104.83,53.48 93.67,60.96 67.86,63.17" fill="#7d8492"/>
+<polygon points="116.00,46.00 82.00,112.00 81.57,98.65 104.83,53.48" fill="#ffffff"/>
+<polygon points="104.83,53.48 81.57,98.65 81.14,85.29 93.67,60.96" fill="#b4bac4"/>
+<polygon points="82.00,112.00 46.00,52.00 56.93,57.59 81.57,98.65" fill="#d9dce1"/>
+<polygon points="81.57,98.65 56.93,57.59 67.86,63.17 81.14,85.29" fill="#4d5361"/>
+<polygon points="46.00,52.00 116.00,46.00 82.00,112.00" fill="none" stroke="#3b0a24" stroke-width="1.6" stroke-linejoin="round"/>
+<polygon points="67.86,63.17 93.67,60.96 81.14,85.29" fill="none" stroke="#3b0a24" stroke-width="1.6" stroke-linejoin="round"/></g>
 </svg>
+

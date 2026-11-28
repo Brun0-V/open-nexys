@@ -164,6 +164,8 @@ impl Backend for OpenBackend {
         let _ = fs::remove_dir_all(&src_dir);
         fs::create_dir_all(&src_dir)
             .map_err(|e| BuildError::io(format!("creating {}", src_dir.display()), e))?;
+        // (copy name, original path): error messages are mapped back to the user's files.
+        let mut copies: Vec<(String, String)> = Vec::new();
         let mut vhdl = Vec::new();
         let mut verilog = Vec::new();
         for (i, p) in project.sources.iter().enumerate() {
@@ -177,6 +179,7 @@ impl Backend for OpenBackend {
             let name = format!("src/{i:02}_{stem}");
             fs::copy(p, work.join(&name))
                 .map_err(|e| BuildError::io(format!("copying {}", p.display()), e))?;
+            copies.push((name.clone(), p.display().to_string()));
             if is_vhdl(p) {
                 vhdl.push(name)
             } else {
@@ -216,6 +219,12 @@ impl Backend for OpenBackend {
         let mut errors = Vec::new();
         let mut warnings = 0usize;
         let status = run_streaming(cmd, &req.cancel, &mut |line| {
+            let mut line = line;
+            for (copy, orig) in &copies {
+                if line.contains(copy.as_str()) {
+                    line = line.replace(copy.as_str(), orig);
+                }
+            }
             let kind = LineKind::classify(&line);
             match kind {
                 LineKind::Error => errors.push(line.clone()),

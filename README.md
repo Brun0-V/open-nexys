@@ -52,6 +52,14 @@ Run `open-nexys-gui` (Windows: `OpenNexys.exe`; Linux: run the AppImage with no 
 Drop your `.vhd` and `.ucf` files on the window, check the issues it reports, and press
 **Build bitstream**. Then **Program FPGA**, **Write to flash** or **Save .mcs…**.
 
+### VS Code
+
+The [Open Nexys extension](editors/vscode) adds Build / Check / Program commands, errors in the
+Problems panel (checked on every save), a status-bar button, Ctrl+Shift+B tasks, UCF syntax
+highlighting and the IP-core generators. It downloads the CLI for you if needed. Install the
+`.vsix` from the [latest release](https://github.com/Brun0-V/open-nexys/releases/latest)
+(*Extensions → … → Install from VSIX*).
+
 ## Commands
 
 | Command | What it does |
@@ -65,6 +73,9 @@ Drop your `.vhd` and `.ucf` files on the window, check the issues it reports, an
 | `open-nexys mcs FILE.bit` | make a Platform Flash image (`.mcs`) |
 | `open-nexys ip dcm --freq 75` | generate a DCM clock generator ([details](docs/IP_CORES.md)) |
 | `open-nexys ip mem --kind rom --width 8 --depth 2048 --init data.coe` | generate a block RAM/ROM |
+
+Add `--json` to `check`, `build`, `program` or `doctor` for machine-readable output: one JSON event
+per line (stages, log lines, diagnostics with file and line, final result). Editor integrations use it.
 
 Useful options: `--top NAME`, `--board 500k|1200k`, `--startup-clk jtag|cclk`
 (`cclk` for Platform Flash), `--allow-unmatched-constraints` (keep a full master UCF),
@@ -121,6 +132,7 @@ Layout:
 ```
 crates/open-nexys-core   library: project model, UCF parser, VHDL scanner, checks, backends
 crates/open-nexys-fabric open flow: device database, packer, placer, router, bitstream writer
+editors/vscode           VS Code extension (TypeScript)
 crates/open-nexys-cli    the `open-nexys` command
 crates/open-nexys-gui    the GUI (egui)
 packaging/linux          AppImage recipe

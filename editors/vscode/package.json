@@ -1,0 +1,332 @@
+{
+  "name": "open-nexys",
+  "displayName": "Open Nexys",
+  "description": "Build, check and program Digilent Nexys 2 (Spartan-3E) FPGA designs from VS Code: ISE or fully open-source backend, USB programming, Platform Flash, IP cores.",
+  "version": "0.3.0",
+  "publisher": "brun0-v",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Brun0-V/open-nexys"
+  },
+  "bugs": {
+    "url": "https://github.com/Brun0-V/open-nexys/issues"
+  },
+  "homepage": "https://github.com/Brun0-V/open-nexys/tree/main/editors/vscode",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "fpga",
+    "vhdl",
+    "xilinx",
+    "spartan-3e",
+    "nexys 2",
+    "digilent",
+    "ucf",
+    "bitstream"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/nexys.toml",
+    "workspaceContains:**/*.ucf",
+    "onLanguage:vhdl",
+    "onLanguage:ucf"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ucf",
+        "aliases": [
+          "Xilinx UCF",
+          "ucf"
+        ],
+        "extensions": [
+          ".ucf"
+        ],
+        "configuration": "./syntaxes/ucf.language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ucf",
+        "scopeName": "source.ucf",
+        "path": "./syntaxes/ucf.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "openNexys.build",
+        "title": "Build Bitstream",
+        "category": "Open Nexys",
+        "icon": "$(play)"
+      },
+      {
+        "command": "openNexys.check",
+        "title": "Check Design",
+        "category": "Open Nexys",
+        "icon": "$(check)"
+      },
+      {
+        "command": "openNexys.program",
+        "title": "Program FPGA (USB)",
+        "category": "Open Nexys",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "openNexys.programFlash",
+        "title": "Write to Platform Flash (USB)",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.makeMcs",
+        "title": "Make Platform Flash Image (.mcs)",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.generateDcm",
+        "title": "Generate Clock (DCM)…",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.generateMemory",
+        "title": "Generate Block RAM / ROM…",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.init",
+        "title": "Create Project (nexys.toml)",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.selectBackend",
+        "title": "Select Toolchain (ISE / Open Source)",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.doctor",
+        "title": "Show Toolchain Status",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.downloadCli",
+        "title": "Download / Update the open-nexys CLI",
+        "category": "Open Nexys"
+      },
+      {
+        "command": "openNexys.showOutput",
+        "title": "Show Build Log",
+        "category": "Open Nexys"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "openNexys.build",
+          "when": "resourceExtname =~ /^\\.(vhd|vhdl|ucf)$/ || resourceFilename == nexys.toml",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "openNexys.program",
+          "when": "resourceExtname == .bit",
+          "group": "openNexys@1"
+        },
+        {
+          "command": "openNexys.programFlash",
+          "when": "resourceExtname == .bit",
+          "group": "openNexys@2"
+        },
+        {
+          "command": "openNexys.makeMcs",
+          "when": "resourceExtname == .bit",
+          "group": "openNexys@3"
+        },
+        {
+          "command": "openNexys.generateMemory",
+          "when": "resourceExtname =~ /^\\.(coe|hex|mem|bin)$/",
+          "group": "openNexys@4"
+        },
+        {
+          "command": "openNexys.build",
+          "when": "resourceFilename == nexys.toml",
+          "group": "openNexys@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "openNexys.build",
+          "when": "true"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "openNexys.build",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "openNexys.active"
+      },
+      {
+        "command": "openNexys.program",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p",
+        "when": "openNexys.active"
+      }
+    ],
+    "configuration": {
+      "title": "Open Nexys",
+      "properties": {
+        "openNexys.cliPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `open-nexys` executable. Empty: use `PATH`, then a copy downloaded by the extension."
+        },
+        "openNexys.backend": {
+          "type": "string",
+          "enum": [
+            "project",
+            "ise",
+            "open"
+          ],
+          "enumDescriptions": [
+            "Use the backend in nexys.toml (default ISE)",
+            "Xilinx ISE 14.7 WebPACK",
+            "Open source: GHDL + Yosys + Open Nexys place & route (experimental)"
+          ],
+          "default": "project",
+          "description": "Toolchain used to build bitstreams."
+        },
+        "openNexys.isePath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "ISE installation folder (e.g. `C:\\Xilinx\\14.7`). Empty: auto-detect."
+        },
+        "openNexys.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Run the fast design checks (top entity, UCF vs. ports and pins) whenever a `.vhd`, `.ucf` or `nexys.toml` file is saved."
+        },
+        "openNexys.programmer": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "openfpgaloader",
+            "adept"
+          ],
+          "default": "auto",
+          "description": "Tool used to program the board over USB."
+        },
+        "openNexys.cable": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "openFPGALoader cable (empty: `digilent_adept`, the board's own USB port)."
+        },
+        "openNexys.revealLogOnBuild": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the build log panel when a build starts (it always opens when a build fails)."
+        }
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "open-nexys",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "build",
+              "check",
+              "program",
+              "program-flash"
+            ],
+            "description": "open-nexys action"
+          },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "ise",
+              "open"
+            ],
+            "description": "Override the toolchain"
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "open-nexys",
+        "owner": "open-nexys",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(error|warning): (.+?):(\\d+): (.*)$",
+          "severity": 1,
+          "file": 2,
+          "line": 3,
+          "message": 4
+        }
+      },
+      {
+        "name": "open-nexys-ise",
+        "owner": "open-nexys",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(ERROR|WARNING):[^ ]+ - \"(.+?)\" [Ll]ine (\\d+)[:.] (.*)$",
+          "severity": 1,
+          "file": 2,
+          "line": 3,
+          "message": 4
+        }
+      },
+      {
+        "name": "open-nexys-ghdl",
+        "owner": "open-nexys",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+):(error|warning): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "icon": "node scripts/icon.mjs",
+    "test": "npm run compile && node --test test/parse.test.js",
+    "package": "npm run icon && npm run compile && vsce package --no-dependencies",
+    "vscode:prepublish": "npm run compile",
+    "test:integration": "npm run compile && node test/integration/runTest.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "~1.85.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "@vscode/vsce": "^3.2.1",
+    "typescript": "^5.6.3",
+    "@vscode/test-electron": "^2.4.1"
+  }
+}

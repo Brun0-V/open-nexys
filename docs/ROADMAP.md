@@ -23,6 +23,7 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] Program the board over USB (openFPGALoader / Digilent Adept): `open-nexys program`, see [PROGRAMMING.md](PROGRAMMING.md)
 - [x] Platform Flash images (`.mcs`, written natively, no `promgen`) and `program --flash`
 - [x] IP cores: DCM clock generator and block RAM/ROM with init files (`open-nexys ip`, see [IP_CORES.md](IP_CORES.md))
+- [x] VS Code extension (`editors/vscode`): commands, Problems-panel diagnostics, tasks, UCF highlighting, IP wizards
 - [ ] Program-and-verify on real hardware (waiting for a board on the build machine)
 - [ ] Optional ISE auto-install helper
 
