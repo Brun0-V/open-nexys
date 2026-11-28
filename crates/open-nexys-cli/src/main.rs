@@ -46,6 +46,110 @@ enum Cmd {
     },
     /// Print the header of a .bit file
     Info { bitfile: PathBuf },
+    /// Load a bitstream into the board over USB (FPGA, or Platform Flash with --flash)
+    Program(ProgramArgs),
+    /// Make a Platform Flash image (.mcs) from a .bit file
+    Mcs {
+        bitfile: PathBuf,
+        /// Output file (default: next to the .bit, with a .mcs extension)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Keep the bitstream's start-up clock even if it is not CCLK
+        #[arg(long)]
+        keep_startup_clock: bool,
+    },
+    /// Generate IP cores (clock generators, block RAM/ROM)
+    #[command(subcommand)]
+    Ip(IpCmd),
+}
+
+#[derive(Args)]
+struct ProgramArgs {
+    /// Bitstream (default: the project's build output)
+    bitfile: Option<PathBuf>,
+    /// Write the Platform Flash, so the design loads at every power-up
+    #[arg(long)]
+    flash: bool,
+    /// Programming tool (default: openFPGALoader if installed, else Digilent Adept)
+    #[arg(long, value_enum)]
+    tool: Option<ToolArg>,
+    /// openFPGALoader cable (default digilent_adept: the board's own USB port)
+    #[arg(long)]
+    cable: Option<String>,
+    /// USB product ID of the board's programmer, e.g. 0x0005
+    #[arg(long, value_parser = parse_hex_u16)]
+    pid: Option<u16>,
+    /// Digilent Adept device name (default: auto)
+    #[arg(long)]
+    device: Option<String>,
+    /// Project file used to find the bitstream when none is given
+    #[arg(long)]
+    project: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ToolArg {
+    Openfpgaloader,
+    Adept,
+}
+
+fn parse_hex_u16(s: &str) -> Result<u16, String> {
+    let t = s.trim_start_matches("0x").trim_start_matches("0X");
+    u16::from_str_radix(t, 16).map_err(|e| e.to_string())
+}
+
+#[derive(Subcommand)]
+enum IpCmd {
+    /// Clock generator from the 50 MHz oscillator (DCM frequency synthesizer)
+    Dcm {
+        /// Output frequency in MHz
+        #[arg(long)]
+        freq: f64,
+        /// Input clock in MHz
+        #[arg(long, default_value_t = 50.0)]
+        clkin: f64,
+        /// Entity name
+        #[arg(long, default_value = "clk_gen")]
+        name: String,
+        #[command(flatten)]
+        out: IpOut,
+    },
+    /// Block RAM or ROM, optionally initialised from a .coe/.hex/.mem/.bin file
+    Mem {
+        #[arg(long, value_enum, default_value = "ram")]
+        kind: MemKindArg,
+        /// Word width in bits
+        #[arg(long)]
+        width: u32,
+        /// Number of words
+        #[arg(long)]
+        depth: u32,
+        /// Initial contents
+        #[arg(long, value_name = "FILE")]
+        init: Option<PathBuf>,
+        /// Entity name
+        #[arg(long, default_value = "mem")]
+        name: String,
+        #[command(flatten)]
+        out: IpOut,
+    },
+}
+
+#[derive(Args)]
+struct IpOut {
+    /// Output .vhd file (default: <name>.vhd in the current directory)
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Also add the file to ./nexys.toml
+    #[arg(long)]
+    add: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum MemKindArg {
+    Rom,
+    Ram,
+    Dual,
 }
 
 #[derive(Args, Clone)]
@@ -139,6 +243,9 @@ fn main() -> ExitCode {
         Cmd::Doctor(tools) => cmd_doctor(tools),
         Cmd::Init { dir, top, force } => cmd_init(&dir, top, force),
         Cmd::Info { bitfile } => cmd_info(&bitfile),
+        Cmd::Program(args) => cmd_program(args),
+        Cmd::Mcs { bitfile, output, keep_startup_clock } => cmd_mcs(&bitfile, output, keep_startup_clock),
+        Cmd::Ip(ip) => cmd_ip(ip),
     };
     match result {
         Ok(code) => code,
@@ -419,4 +526,136 @@ fn plural(n: usize) -> &'static str {
     } else {
         "s"
     }
+}
+
+fn cmd_program(args: ProgramArgs) -> Result<ExitCode, String> {
+    use open_nexys_core::program::{self, ProgramOptions, Target, ToolKind};
+    let bit = match args.bitfile {
+        Some(b) => b,
+        None => {
+            let input = InputArgs {
+                project: args.project.clone(),
+                sources: Vec::new(),
+                ucf: None,
+                top: None,
+                board: None,
+                speed: None,
+                allow_unmatched_constraints: false,
+            };
+            let project = load_project(&input)?;
+            let analysis = project.analyze();
+            let top = analysis.top.ok_or("cannot tell which bitstream to load; pass the .bit file")?;
+            let bit = project.output_bit(&top);
+            if !bit.is_file() {
+                return Err(format!("{} does not exist yet; run `open-nexys build` first", bit.display()));
+            }
+            bit
+        }
+    };
+    let opts = ProgramOptions {
+        tool: args.tool.map(|t| match t {
+            ToolArg::Openfpgaloader => ToolKind::OpenFpgaLoader,
+            ToolArg::Adept => ToolKind::Adept,
+        }),
+        cable: args.cable,
+        pid: args.pid,
+        adept_device: args.device,
+        ..Default::default()
+    };
+    let target = if args.flash { Target::Flash } else { Target::Fpga };
+    let cancel = CancelToken::new();
+    let report = program::program(&bit, target, &opts, &cancel, &mut |l| println!("{DIM}{l}{DIM:#}"))
+        .map_err(|e| e.to_string())?;
+    match target {
+        Target::Fpga => println!(
+            "{GREEN}FPGA configured{GREEN:#} with {} via {} ({})",
+            report.file.display(),
+            report.tool,
+            report.device.name
+        ),
+        Target::Flash => println!(
+            "{GREEN}Platform Flash written{GREEN:#} ({}) via {}. Set the board's MODE jumper to ROM; the design now loads at power-up (or press PROG).",
+            report.device.name, report.tool
+        ),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_mcs(bit: &Path, output: Option<PathBuf>, keep: bool) -> Result<ExitCode, String> {
+    use open_nexys_core::flash::{self, StartupClock};
+    let mut data = std::fs::read(bit).map_err(|e| format!("{}: {e}", bit.display()))?;
+    let clk = flash::startup_clock(&data).map_err(|e| e.to_string())?;
+    if clk != StartupClock::Cclk && !keep {
+        println!("{YELLOW}note:{YELLOW:#} the bitstream starts up on {clk}; the flash image uses CCLK so the FPGA can boot from it");
+        data = flash::with_startup_clock(&data, StartupClock::Cclk).map_err(|e| e.to_string())?;
+    }
+    let mcs = flash::bit_to_mcs(&data, flash::XCF04S_BYTES).map_err(|e| e.to_string())?;
+    let out = output.unwrap_or_else(|| bit.with_extension("mcs"));
+    std::fs::write(&out, mcs).map_err(|e| format!("{}: {e}", out.display()))?;
+    let h = bitfile::parse_header(&data).map_err(|e| e.to_string())?;
+    println!(
+        "{GREEN}wrote{GREEN:#} {} ({} of {} bytes of the XCF04S used)",
+        out.display(),
+        h.data_len,
+        flash::XCF04S_BYTES
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_ip(ip: IpCmd) -> Result<ExitCode, String> {
+    use open_nexys_core::ip;
+    let (name, vhdl, out, summary) = match ip {
+        IpCmd::Dcm { freq, clkin, name, out } => {
+            let (v, s) = ip::dcm(&name, clkin, freq).map_err(|e| e.to_string())?;
+            let summary = format!(
+                "{name}: {clkin} MHz x {} / {} = {:.6} MHz ({:+.0} ppm)",
+                s.multiply,
+                s.divide,
+                s.out_mhz,
+                s.error_ppm(freq)
+            );
+            (name, v, out, summary)
+        }
+        IpCmd::Mem { kind, width, depth, init, name, out } => {
+            let init = match init {
+                Some(p) => {
+                    let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+                    ip::read_init(&p.to_string_lossy(), &bytes, width).map_err(|e| e.to_string())?
+                }
+                None => Vec::new(),
+            };
+            let kind = match kind {
+                MemKindArg::Rom => ip::MemKind::Rom,
+                MemKindArg::Ram => ip::MemKind::Ram,
+                MemKindArg::Dual => ip::MemKind::DualPort,
+            };
+            let spec = ip::MemSpec { name: name.clone(), kind, width, depth, init };
+            let v = ip::memory(&spec).map_err(|e| e.to_string())?;
+            let n = spec.brams_needed();
+            if n > ip::BRAMS_XC3S500E {
+                println!(
+                    "{YELLOW}warning:{YELLOW:#} needs about {n} block RAMs; the Nexys 2 500K has {} (1200K: {})",
+                    ip::BRAMS_XC3S500E,
+                    ip::BRAMS_XC3S1200E
+                );
+            }
+            let summary =
+                format!("{name}: {depth} x {width} bits, ~{n} RAMB16, {} initial words", spec.init.len());
+            (name, v, out, summary)
+        }
+    };
+    let path = out.output.unwrap_or_else(|| PathBuf::from(format!("{name}.vhd")));
+    std::fs::write(&path, vhdl).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("{GREEN}wrote{GREEN:#} {} ({summary})", path.display());
+    if out.add {
+        let pf = PathBuf::from(PROJECT_FILE_NAME);
+        let mut project = Project::load(&pf).map_err(|e| e.to_string())?;
+        let abs = std::path::absolute(&path).map_err(|e| e.to_string())?;
+        if !project.sources.contains(&abs) {
+            project.sources.push(abs);
+            project.save(&pf).map_err(|e| e.to_string())?;
+            println!("added to {PROJECT_FILE_NAME}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }

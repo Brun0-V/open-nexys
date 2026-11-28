@@ -94,3 +94,19 @@ fn rejects_non_clock_pin_for_clock() {
     let err = pnr::run(fabric(), &json, None, &pins, &Default::default(), &mut |_| {}).err().unwrap();
     assert!(err.contains("global clock pin"), "{err}");
 }
+
+#[test]
+fn startup_clock_rewrite_roundtrips() {
+    let out = build("blinky", 0);
+    let cclk = open_nexys_fabric::set_startup_clock(&out.bit, "CCLK").unwrap();
+    assert_ne!(cclk, out.bit);
+    reparse(&cclk);
+    let (_, payload) = bit_payload(&cclk).unwrap();
+    let (_, chip) = fabric().device("xc3s500e").unwrap();
+    let edev = chip.expand_grid(&fabric().db.int);
+    let bs = edev.parse_bitstream(payload, None);
+    // ISE writes COR = 0x31e5 for a CCLK start-up with these options.
+    assert_eq!(bs.regs[&open_nexys_fabric::virtex2::bitstream::Reg::Cor0], 0x31e5);
+    let back = open_nexys_fabric::set_startup_clock(&cclk, "JTAGCLK").unwrap();
+    assert_eq!(back, out.bit, "JTAG -> CCLK -> JTAG must be lossless");
+}

@@ -20,9 +20,10 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] Utilization and timing summary
 - [x] `.bit` header reader (`open-nexys info`)
 - [x] CI on Linux and Windows, release `.exe` + AppImage
-- [ ] Program the board over USB (openFPGALoader / Digilent Adept)
-- [ ] Platform Flash images (`promgen` → `.mcs`) for designs that survive power-off
-- [ ] CoreGen / IP cores (DCM wrappers, block RAM)
+- [x] Program the board over USB (openFPGALoader / Digilent Adept): `open-nexys program`, see [PROGRAMMING.md](PROGRAMMING.md)
+- [x] Platform Flash images (`.mcs`, written natively, no `promgen`) and `program --flash`
+- [x] IP cores: DCM clock generator and block RAM/ROM with init files (`open-nexys ip`, see [IP_CORES.md](IP_CORES.md))
+- [ ] Program-and-verify on real hardware (waiting for a board on the build machine)
 - [ ] Optional ISE auto-install helper
 
 ## Stage B: fully open flow

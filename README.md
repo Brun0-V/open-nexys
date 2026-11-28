@@ -39,13 +39,18 @@ welcome. See the [roadmap](docs/ROADMAP.md).
    open-nexys init        # writes nexys.toml from the .vhd/.ucf files it finds
    open-nexys build
    ```
-3. Load `top.bit` onto the board with Digilent Adept or openFPGALoader.
+3. Load it onto the board over USB (with openFPGALoader or Digilent Adept installed):
+   ```
+   open-nexys program            # into the FPGA
+   open-nexys program --flash    # into the Platform Flash, so it loads at power-up
+   ```
+   See [docs/PROGRAMMING.md](docs/PROGRAMMING.md).
 
 ### GUI
 
 Run `open-nexys-gui` (Windows: `OpenNexys.exe`; Linux: run the AppImage with no arguments).
 Drop your `.vhd` and `.ucf` files on the window, check the issues it reports, and press
-**Build bitstream**.
+**Build bitstream**. Then **Program FPGA**, **Write to flash** or **Save .mcs…**.
 
 ## Commands
 
@@ -56,6 +61,10 @@ Drop your `.vhd` and `.ucf` files on the window, check the issues it reports, an
 | `open-nexys init [DIR]` | create `nexys.toml` from the HDL/UCF files in a folder |
 | `open-nexys doctor` | show which toolchains were found |
 | `open-nexys info FILE.bit` | print a bitstream's header (design, part, date) |
+| `open-nexys program [FILE.bit] [--flash]` | load the board over USB: FPGA or Platform Flash ([details](docs/PROGRAMMING.md)) |
+| `open-nexys mcs FILE.bit` | make a Platform Flash image (`.mcs`) |
+| `open-nexys ip dcm --freq 75` | generate a DCM clock generator ([details](docs/IP_CORES.md)) |
+| `open-nexys ip mem --kind rom --width 8 --depth 2048 --init data.coe` | generate a block RAM/ROM |
 
 Useful options: `--top NAME`, `--board 500k|1200k`, `--startup-clk jtag|cclk`
 (`cclk` for Platform Flash), `--allow-unmatched-constraints` (keep a full master UCF),

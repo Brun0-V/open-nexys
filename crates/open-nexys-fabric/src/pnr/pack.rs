@@ -306,8 +306,17 @@ pub fn pack(nl: &Netlist) -> Result<Packed, String> {
     }
     if !unsupported.is_empty() {
         let list: Vec<String> = unsupported.iter().map(|(t, n)| format!("{t} x{n}")).collect();
+        let mut hint = String::from(" Build this design with the ISE backend for now.");
+        if unsupported.keys().any(|t| t.starts_with("DCM")) {
+            hint.push_str(" (DCM clock generators are not supported by the open backend yet.)");
+        }
+        if unsupported.keys().any(|t| t.starts_with("RAMB")) {
+            hint.push_str(
+                " (Instantiated block RAMs are not supported yet; inferred memories are built from logic.)",
+            );
+        }
         return Err(format!(
-            "the open backend cannot place these primitives yet: {}. (Synthesize with -nocarry -nowidelut -nobram -nolutram -nosrl -nodsp.)",
+            "the open backend cannot place these primitives yet: {}.{hint}",
             list.join(", ")
         ));
     }

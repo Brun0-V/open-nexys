@@ -9,7 +9,7 @@ use open_nexys_core::backend::{
     self, BackendKind, BuildError, BuildEvent, BuildOutcome, LineKind, ToolPaths, ToolchainStatus,
 };
 use open_nexys_core::project::{Analysis, Project, StartupClk, PROJECT_FILE_NAME};
-use open_nexys_core::{CancelToken, Device, Severity};
+use open_nexys_core::{flash, program, CancelToken, Device, Severity};
 use serde::{Deserialize, Serialize};
 
 const MAX_LOG_LINES: usize = 50_000;
@@ -54,6 +54,17 @@ enum Outcome {
     Failed(String, Option<String>),
 }
 
+enum ProgMsg {
+    Line(String),
+    Done(Result<String, String>),
+}
+
+/// A programming run (board over USB) in progress.
+struct Programming {
+    rx: Receiver<ProgMsg>,
+    cancel: CancelToken,
+}
+
 struct App {
     settings: Settings,
     project: Project,
@@ -63,6 +74,7 @@ struct App {
     toolchain: Option<(BackendKind, ToolchainStatus)>,
     log: Vec<(LineKind, String)>,
     running: Option<Running>,
+    programming: Option<Programming>,
     outcome: Option<Outcome>,
     notice: Option<String>,
 }
@@ -81,6 +93,7 @@ impl App {
             toolchain: None,
             log: Vec::new(),
             running: None,
+            programming: None,
             outcome: None,
             notice: None,
         };
@@ -192,6 +205,89 @@ impl App {
         self.log.clear();
         self.outcome = None;
         self.running = Some(Running { rx, cancel, stage: None, started: std::time::Instant::now() });
+    }
+
+    /// The bitstream the current project builds to, if it exists.
+    fn current_bitstream(&self) -> Option<PathBuf> {
+        let top = self.analysis.top.as_deref()?;
+        Some(self.project.output_bit(top)).filter(|p| p.is_file())
+    }
+
+    fn start_program(&mut self, ctx: &egui::Context, target: program::Target) {
+        let Some(bit) = self.current_bitstream() else { return };
+        let (tx, rx) = mpsc::channel();
+        let cancel = CancelToken::new();
+        let thread_cancel = cancel.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let opts = program::ProgramOptions::default();
+            let result = program::program(&bit, target, &opts, &thread_cancel, &mut |l| {
+                let _ = tx.send(ProgMsg::Line(l));
+                ctx.request_repaint();
+            });
+            let summary = result
+                .map(|r| match target {
+                    program::Target::Fpga => format!("✔ FPGA configured via {} ({})", r.tool, r.device.name),
+                    program::Target::Flash => format!(
+                        "✔ Platform Flash written via {}. Set the MODE jumper to ROM: the design now loads at power-up.",
+                        r.tool
+                    ),
+                })
+                .map_err(|e| e.to_string());
+            let _ = tx.send(ProgMsg::Done(summary));
+            ctx.request_repaint();
+        });
+        self.log.push((LineKind::Normal, "==> Programming the board".into()));
+        self.programming = Some(Programming { rx, cancel });
+    }
+
+    fn poll_program(&mut self) {
+        let Some(p) = &self.programming else { return };
+        let mut done = None;
+        while let Ok(m) = p.rx.try_recv() {
+            match m {
+                ProgMsg::Line(l) => {
+                    let kind = LineKind::classify(&l);
+                    self.log.push((kind, l));
+                }
+                ProgMsg::Done(r) => done = Some(r),
+            }
+        }
+        if let Some(r) = done {
+            self.notice = Some(match r {
+                Ok(s) => s,
+                Err(e) => format!("✖ Programming failed: {e}"),
+            });
+            self.programming = None;
+        }
+    }
+
+    fn save_mcs(&mut self) {
+        let Some(bit) = self.current_bitstream() else { return };
+        let Some(out) = rfd::FileDialog::new()
+            .set_directory(bit.parent().unwrap_or(&self.project.root))
+            .set_file_name(format!(
+                "{}.mcs",
+                bit.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+            ))
+            .add_filter("Platform Flash image", &["mcs"])
+            .save_file()
+        else {
+            return;
+        };
+        let result = (|| -> Result<(), String> {
+            let mut data = std::fs::read(&bit).map_err(|e| e.to_string())?;
+            if flash::startup_clock(&data).map_err(|e| e.to_string())? != flash::StartupClock::Cclk {
+                data =
+                    flash::with_startup_clock(&data, flash::StartupClock::Cclk).map_err(|e| e.to_string())?;
+            }
+            let mcs = flash::bit_to_mcs(&data, flash::XCF04S_BYTES).map_err(|e| e.to_string())?;
+            std::fs::write(&out, mcs).map_err(|e| e.to_string())
+        })();
+        self.notice = Some(match result {
+            Ok(()) => format!("Saved {}", out.display()),
+            Err(e) => format!("Could not write the .mcs: {e}"),
+        });
     }
 
     fn poll_build(&mut self) {
@@ -545,6 +641,39 @@ impl App {
             }
         });
 
+        ui.horizontal(|ui| {
+            let have_bit = self.current_bitstream().is_some();
+            let idle = self.running.is_none() && self.programming.is_none();
+            let tip = if have_bit { "" } else { "Build the bitstream first" };
+            if ui
+                .add_enabled(have_bit && idle, egui::Button::new("⚡ Program FPGA"))
+                .on_hover_text(if have_bit { "Load the design over USB (lost at power-off)" } else { tip })
+                .clicked()
+            {
+                self.start_program(ctx, program::Target::Fpga);
+            }
+            if ui
+                .add_enabled(have_bit && idle, egui::Button::new("Write to flash"))
+                .on_hover_text(if have_bit {
+                    "Store the design in the Platform Flash (kept at power-off)"
+                } else {
+                    tip
+                })
+                .clicked()
+            {
+                self.start_program(ctx, program::Target::Flash);
+            }
+            if ui.add_enabled(have_bit && idle, egui::Button::new("Save .mcs…")).clicked() {
+                self.save_mcs();
+            }
+            if let Some(p) = &self.programming {
+                if ui.button("Cancel").clicked() {
+                    p.cancel.cancel();
+                }
+                ui.add(egui::Spinner::new());
+            }
+        });
+
         match &self.outcome {
             Some(Outcome::Success(o, secs)) => {
                 ui.add_space(4.0);
@@ -630,6 +759,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_build();
+        self.poll_program();
 
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());

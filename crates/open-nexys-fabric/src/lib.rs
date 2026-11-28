@@ -95,3 +95,64 @@ pub fn bit_payload(file: &[u8]) -> Result<(String, &[u8]), FabricError> {
         pos += 3 + len;
     }
 }
+
+/// The four text fields of a `.bit` header: design, part, date, time.
+pub fn bit_header_fields(file: &[u8]) -> Option<[String; 4]> {
+    const MAGIC: [u8; 13] = [0x00, 0x09, 0x0f, 0xf0, 0x0f, 0xf0, 0x0f, 0xf0, 0x0f, 0xf0, 0x00, 0x00, 0x01];
+    if file.len() < MAGIC.len() || file[..MAGIC.len()] != MAGIC {
+        return None;
+    }
+    let mut pos = MAGIC.len();
+    let mut out: [String; 4] = Default::default();
+    for (i, tag) in b"abcd".iter().copied().enumerate() {
+        if *file.get(pos)? != tag {
+            return None;
+        }
+        let len = u16::from_be_bytes([*file.get(pos + 1)?, *file.get(pos + 2)?]) as usize;
+        out[i] =
+            String::from_utf8_lossy(file.get(pos + 3..pos + 3 + len)?).trim_end_matches('\0').to_string();
+        pos += 3 + len;
+    }
+    Some(out)
+}
+
+/// Device name (`xc3s500e`) for a `.bit` header part string (`3s500efg320`).
+pub fn device_for_part(fabric: &Fabric, part: &str) -> Option<String> {
+    let p = part.to_ascii_lowercase();
+    let p = p.trim_start_matches("xc");
+    fabric
+        .db
+        .devices
+        .iter()
+        .map(|d| d.name.to_ascii_lowercase())
+        .filter(|d| p.starts_with(d.trim_start_matches("xc")))
+        .max_by_key(|d| d.len())
+}
+
+/// Re-encode a `.bit` file with another start-up clock (`CCLK`, `USERCLK`, `JTAGCLK`).
+/// Configuration frames are kept bit for bit; header strings are preserved and the CRCs
+/// are recomputed.
+pub fn set_startup_clock(bit: &[u8], clock: &str) -> Result<Vec<u8>, String> {
+    let fields = bit_header_fields(bit).ok_or("not a .bit file (no header)")?;
+    let (_, payload) = bit_payload(bit).map_err(|e| e.to_string())?;
+    let fabric = Fabric::load().map_err(|e| e.to_string())?;
+    let device =
+        device_for_part(&fabric, &fields[1]).ok_or_else(|| format!("unsupported part {}", fields[1]))?;
+    let (_, chip) = fabric.device(&device).map_err(|e| e.to_string())?;
+    if !matches!(chip.kind, virtex2::chip::ChipKind::Spartan3E) {
+        return Err(format!("{device}: only Spartan-3E bitstreams can be rewritten"));
+    }
+    let edev = chip.expand_grid(&fabric.db.int);
+    let bs = edev.parse_bitstream(payload, None);
+    let mut cfg = pnr::Config { edev: &edev, bs };
+    let global = edev
+        .egrid
+        .tiles()
+        .find(|(_, t)| edev.egrid.db.tile_classes[t.class].name.starts_with("GLOBAL"))
+        .map(|(tcrd, _)| tcrd)
+        .ok_or("no GLOBAL tile")?;
+    let slot = edev.egrid.db.bel_slots.iter().find(|(_, s)| s.name == "GLOBAL").ok_or("no GLOBAL bel")?.0;
+    cfg.set_attr(global, slot, "STARTUP_CLOCK", pnr::Val::Enum(clock))?;
+    let new_payload = write::encode(&cfg.bs);
+    Ok(write::bit_file(&new_payload, &fields[0], &fields[1], &fields[2], &fields[3]))
+}

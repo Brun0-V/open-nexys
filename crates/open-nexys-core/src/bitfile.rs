@@ -73,6 +73,26 @@ impl BitHeader {
     }
 }
 
+/// Helpers for other modules' tests.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    /// Wrap `payload` in a minimal `.bit` header for an XC3S500E-FG320.
+    pub(crate) fn bit_file(payload: &[u8]) -> Vec<u8> {
+        let mut f = super::MAGIC.to_vec();
+        for (tag, s) in [(b'a', "test.ncd"), (b'b', "3s500efg320"), (b'c', "2026/01/01"), (b'd', "00:00:00")]
+        {
+            f.push(tag);
+            f.extend(((s.len() + 1) as u16).to_be_bytes());
+            f.extend(s.as_bytes());
+            f.push(0);
+        }
+        f.push(b'e');
+        f.extend((payload.len() as u32).to_be_bytes());
+        f.extend(payload);
+        f
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
