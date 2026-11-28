@@ -6,7 +6,8 @@ VERSION="${1:?usage: build-appimage.sh <version>}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIST="$ROOT/dist"
 APPDIR="$DIST/AppDir"
-TOOL="$DIST/appimagetool-x86_64.AppImage"
+# Keep the downloaded tool out of dist/ so it is not published with the release.
+TOOL="$ROOT/target/appimagetool-x86_64.AppImage"
 
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
