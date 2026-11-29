@@ -33,6 +33,9 @@ pub struct Port {
     pub dir: PortDir,
     /// True for array types (`std_logic_vector`, `unsigned`, ...).
     pub is_vector: bool,
+    /// False when the type is not one the scanner recognises (e.g. a subtype from a
+    /// package), so `is_vector` is only a guess and shape checks should be skipped.
+    pub known_type: bool,
     /// Bounds `(left, right)` when they are integer literals, e.g. `(7, 0)` for `7 downto 0`.
     pub range: Option<(i64, i64)>,
 }
@@ -56,21 +59,66 @@ pub struct DesignScan {
     pub entities: Vec<Entity>,
     /// Lower-cased names of entities/components that are instantiated somewhere.
     pub instantiated: HashSet<String>,
+    /// (instantiated name, entity whose architecture instantiates it), lower-cased. The
+    /// owner is `None` outside an architecture (e.g. a component declared in a package).
+    pub instantiated_by: HashSet<(String, Option<String>)>,
 }
 
 impl DesignScan {
     pub fn merge(&mut self, other: DesignScan) {
         self.entities.extend(other.entities);
         self.instantiated.extend(other.instantiated);
+        self.instantiated_by.extend(other.instantiated_by);
     }
 
     pub fn entity(&self, name: &str) -> Option<&Entity> {
         self.entities.iter().find(|e| e.name.eq_ignore_ascii_case(name))
     }
 
-    /// Entities that nobody instantiates: the plausible top levels.
+    /// Entities that nobody instantiates: the plausible top levels. Entities without ports
+    /// (testbenches) are left out when any candidate has ports, since a design's top must
+    /// connect to pins.
     pub fn top_candidates(&self) -> Vec<&Entity> {
-        self.entities.iter().filter(|e| !self.instantiated.contains(&e.name.to_ascii_lowercase())).collect()
+        let testbench: HashSet<String> = self
+            .entities
+            .iter()
+            .filter(|e| e.ports.is_empty())
+            .map(|e| e.name.to_ascii_lowercase())
+            .collect();
+        // Being instantiated by a testbench does not make an entity a sub-module.
+        let used = |name: &str| {
+            self.instantiated_by
+                .iter()
+                .any(|(t, owner)| t == name && !owner.as_ref().is_some_and(|o| testbench.contains(o)))
+        };
+        let mut free: Vec<&Entity> =
+            self.entities.iter().filter(|e| !used(&e.name.to_ascii_lowercase())).collect();
+        if free.iter().any(|e| !e.ports.is_empty()) {
+            free.retain(|e| !e.ports.is_empty());
+        }
+        free
+    }
+
+    /// Files that only hold testbenches for synthesis of `top`: every entity they declare
+    /// is port-less, is not `top`, and is not instantiated anywhere. Synthesis tools that
+    /// parse every listed file (XST) reject the simulation-only code in them
+    /// (`wait for`, `report`, file I/O), so they are left out of the synthesis file list.
+    /// Files with no entity at all (packages) are never in the list.
+    pub fn simulation_only_files(&self, top: &str) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = Vec::new();
+        for e in &self.entities {
+            if !files.contains(&e.file) {
+                files.push(e.file.clone());
+            }
+        }
+        files.retain(|f| {
+            self.entities.iter().filter(|e| &e.file == f).all(|e| {
+                e.ports.is_empty()
+                    && !e.name.eq_ignore_ascii_case(top)
+                    && !self.instantiated.contains(&e.name.to_ascii_lowercase())
+            })
+        });
+        files
     }
 
     /// The single obvious top-level entity, if there is exactly one candidate.
@@ -107,12 +155,31 @@ pub fn is_vhdl(path: &Path) -> bool {
 pub fn scan_source(text: &str, file: &Path) -> DesignScan {
     let toks = tokenize(text);
     let mut scan = DesignScan::default();
+    // Entity whose architecture we are in, if any.
+    let mut owner: Option<String> = None;
+    let note = |scan: &mut DesignScan, name: &str, owner: &Option<String>| {
+        let name = name.to_ascii_lowercase();
+        scan.instantiated_by.insert((name.clone(), owner.clone()));
+        scan.instantiated.insert(name);
+    };
     let mut i = 0;
     while i < toks.len() {
+        // architecture <name> of <entity> is
+        if toks[i].is_kw("architecture") {
+            if let (Some(of), Some(ent)) = (toks.get(i + 2), toks.get(i + 3)) {
+                if of.is_kw("of") && ent.kind == Kind::Ident {
+                    owner = Some(ent.lower.clone());
+                }
+            }
+        }
+        if toks[i].is_kw("package") {
+            owner = None;
+        }
         // entity <name> is
         if toks[i].is_kw("entity") {
             if let (Some(name), Some(is)) = (toks.get(i + 1), toks.get(i + 2)) {
                 if name.kind == Kind::Ident && is.is_kw("is") {
+                    owner = None;
                     let (ports, next) = parse_entity_body(&toks, i + 3);
                     scan.entities.push(Entity {
                         name: name.text.clone(),
@@ -126,7 +193,7 @@ pub fn scan_source(text: &str, file: &Path) -> DesignScan {
                 // entity work.foo  (direct instantiation)
                 if name.kind == Kind::Ident && is.is_sym('.') {
                     if let Some(target) = toks.get(i + 3) {
-                        scan.instantiated.insert(target.text.to_ascii_lowercase());
+                        note(&mut scan, &target.text, &owner);
                     }
                 }
             }
@@ -134,14 +201,14 @@ pub fn scan_source(text: &str, file: &Path) -> DesignScan {
         // component <name>
         if toks[i].is_kw("component") {
             if let Some(name) = toks.get(i + 1).filter(|t| t.kind == Kind::Ident) {
-                scan.instantiated.insert(name.text.to_ascii_lowercase());
+                note(&mut scan, &name.text, &owner);
             }
         }
         // <label> : <name> (port|generic) map
         if toks[i].is_sym(':') {
             if let (Some(name), Some(kw), Some(map)) = (toks.get(i + 1), toks.get(i + 2), toks.get(i + 3)) {
                 if name.kind == Kind::Ident && (kw.is_kw("port") || kw.is_kw("generic")) && map.is_kw("map") {
-                    scan.instantiated.insert(name.text.to_ascii_lowercase());
+                    note(&mut scan, &name.text, &owner);
                 }
             }
         }
@@ -239,9 +306,10 @@ fn parse_port_decl(toks: &[Token], out: &mut Vec<Port>) {
     let is_vector = has_parens
         || type_name.ends_with("_vector")
         || matches!(type_name, "unsigned" | "signed" | "bit_vector" | "string");
+    let known_type = is_vector || matches!(type_name, "std_logic" | "std_ulogic" | "bit" | "boolean");
     let range = find_literal_range(rest);
     for n in names {
-        out.push(Port { name: n.text.clone(), dir, is_vector, range });
+        out.push(Port { name: n.text.clone(), dir, is_vector, known_type, range });
     }
 }
 
@@ -426,5 +494,57 @@ end rtl;
         scan.merge(scan_source("entity lcd_driver is end entity;", Path::new("lcd.vhd")));
         assert_eq!(scan.entities.len(), 3);
         assert_eq!(scan.guess_top().unwrap().name, "System_Top");
+    }
+
+    #[test]
+    fn testbench_is_not_the_top() {
+        let mut scan = scan_source(
+            "entity blinky is port (clk : in std_logic; led : out std_logic); end blinky;
+             architecture rtl of blinky is begin led <= clk; end rtl;",
+            Path::new("blinky.vhd"),
+        );
+        scan.merge(scan_source(
+            "entity tb_blinky is end tb_blinky;
+             architecture sim of tb_blinky is
+               signal clk, led : std_logic;
+             begin
+               dut: entity work.blinky port map (clk => clk, led => led);
+             end sim;",
+            Path::new("tb_blinky.vhd"),
+        ));
+        assert_eq!(scan.guess_top().unwrap().name, "blinky");
+    }
+
+    #[test]
+    fn testbench_files_are_simulation_only() {
+        let mut scan = scan_source(
+            "entity traffic is port (clk : in std_logic; led : out std_logic); end traffic;
+             architecture rtl of traffic is begin led <= clk; end rtl;",
+            Path::new("traffic.vhd"),
+        );
+        scan.merge(scan_source("package p is constant n : integer := 3; end package;", Path::new("pkg.vhd")));
+        scan.merge(scan_source(
+            "entity traffic_tb is end traffic_tb;
+             architecture sim of traffic_tb is signal clk, led : std_logic; begin
+               dut: entity work.traffic port map (clk => clk, led => led);
+               stim: process begin wait for 100 ns; wait; end process;
+             end sim;",
+            Path::new("traffic_tb.vhd"),
+        ));
+        assert_eq!(scan.simulation_only_files("traffic"), vec![PathBuf::from("traffic_tb.vhd")]);
+        // A port-less entity chosen as top is kept.
+        assert!(scan.simulation_only_files("traffic_tb").is_empty());
+    }
+
+    #[test]
+    fn package_types_are_unknown() {
+        let scan = scan_source(
+            "entity t is port (a : in std_logic; b : out byte_t; c : out unsigned(3 downto 0)); end t;",
+            Path::new("t.vhd"),
+        );
+        let e = &scan.entities[0];
+        assert!(e.port("a").unwrap().known_type && !e.port("a").unwrap().is_vector);
+        assert!(!e.port("b").unwrap().known_type);
+        assert!(e.port("c").unwrap().known_type && e.port("c").unwrap().is_vector);
     }
 }

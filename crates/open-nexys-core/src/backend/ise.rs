@@ -12,11 +12,95 @@ use super::{
     Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest, BuildSummary, LineKind,
     ToolchainStatus,
 };
-use crate::runner::{run_streaming, RunError};
+use crate::runner::{run_streaming_watched, RunError};
 use crate::util::{exe_name, slash_path};
 use crate::vhdl::is_vhdl;
 
 const TOOLS: [&str; 6] = ["xst", "ngdbuild", "map", "par", "trce", "bitgen"];
+
+/// Every ISE tool prints a banner as soon as it starts; silence this long means it hung.
+const STARTUP_SILENCE: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How often a tool that hangs while starting is retried. On recent Windows builds the
+/// SmartHeap allocator linked into map, par and trce sometimes spins forever in its start-up
+/// heap walk (one start in four to one in two here); a fresh process usually gets through.
+const STARTUP_ATTEMPTS: u32 = 10;
+
+const LICENSE_HELP: &str = "No ISE license file found. XST runs without one, but map stops with `ERROR:Security:9c`. Get the free ISE WebPACK license from AMD's licensing site (https://www.xilinx.com/getlicense) and save Xilinx.lic in C:\\.Xilinx (Windows) or ~/.Xilinx (Linux), or point XILINXD_LICENSE_FILE at it. See docs/INSTALL_ISE.md, License.";
+
+/// Folders searched for a `.lic` file. ISE itself only looks in `C:\.Xilinx` on Windows (it
+/// ignores `HOME` and the user profile) and in `~/.Xilinx` on Linux; a file in the user
+/// profile is handed to ISE through `XILINXD_LICENSE_FILE` (see [`IseInstall::command`]).
+fn license_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(windows) {
+        let drive = std::env::var("HOMEDRIVE").unwrap_or_else(|_| "C:".into());
+        dirs.push(PathBuf::from(format!(r"{drive}\.Xilinx")));
+    }
+    for var in ["HOME", "USERPROFILE"] {
+        if let Some(home) = std::env::var_os(var) {
+            dirs.push(PathBuf::from(home).join(".Xilinx"));
+        }
+    }
+    dirs
+}
+
+/// A license variable that is already set, if any.
+fn license_variable() -> Option<(&'static str, String)> {
+    ["XILINXD_LICENSE_FILE", "LM_LICENSE_FILE"].into_iter().find_map(|var| {
+        std::env::var_os(var).filter(|v| !v.is_empty()).map(|v| (var, v.to_string_lossy().into_owned()))
+    })
+}
+
+/// The first `.lic` file in [`license_dirs`].
+fn license_file() -> Option<PathBuf> {
+    license_dirs().iter().find_map(|dir| {
+        fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lic")))
+    })
+}
+
+/// Where the ISE tools will get their license from, or `None` when they would find nothing.
+fn find_license() -> Option<String> {
+    match license_variable() {
+        Some((var, value)) => Some(format!("{var}={value}")),
+        None => license_file().map(|p| p.display().to_string()),
+    }
+}
+
+/// What to do about the WSL network provider (see [`wsl_network_provider`]).
+pub const P9NP_FIX: &str = r#"WSL's network provider (P9NP) is registered, and it makes every ISE 14.7 tool hang at start-up (ISE's libPortability.dll lists network drives while loading and deadlocks in p9np.dll). Fix, in an administrator PowerShell: $k='HKLM:\SYSTEM\CurrentControlSet\Control\NetworkProvider'; foreach ($s in 'Order','HwOrder') { $o=(Get-ItemProperty "$k\$s").ProviderOrder; Set-ItemProperty "$k\$s" ProviderOrder (($o -split ',' | Where-Object { $_ -ne 'P9NP' }) -join ',') }   See docs/INSTALL_ISE.md, Troubleshooting."#;
+
+/// Whether WSL's Plan 9 network provider is registered. ISE's `libPortability.dll` calls
+/// `WNetEnumResource` from a static initializer; `p9np.dll` then waits for a thread that
+/// cannot start until the loader finishes, so every ISE tool hangs before printing anything.
+pub fn wsl_network_provider() -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let mut cmd = Command::new("reg");
+    cmd.args([
+        "query",
+        r"HKLM\SYSTEM\CurrentControlSet\Control\NetworkProvider\Order",
+        "/v",
+        "ProviderOrder",
+    ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd.output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .split([',', ' ', '\t', '\r', '\n'])
+                .any(|p| p.eq_ignore_ascii_case("P9NP"))
+        })
+        .unwrap_or(false)
+}
 
 /// A located ISE installation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +232,11 @@ impl IseInstall {
             cmd.env("XILINX_COMMON", common);
         }
         cmd.env("PATH", join_env(path_dirs, "PATH"));
+        if license_variable().is_none() {
+            if let Some(lic) = license_file() {
+                cmd.env("XILINXD_LICENSE_FILE", lic);
+            }
+        }
         if cfg!(unix) {
             cmd.env("LD_LIBRARY_PATH", join_env(lib_dirs, "LD_LIBRARY_PATH"));
             // ISE predates UTF-8 locales; some tools misbehave with them.
@@ -241,8 +330,6 @@ pub(crate) fn flow_steps(req: &BuildRequest, ucf: &Path) -> Vec<Step> {
                 "area",
                 "-pr",
                 "b",
-                "-k",
-                "4",
                 "-c",
                 "100",
                 "-o",
@@ -410,10 +497,14 @@ pub(crate) fn hint_for(errors: &[String]) -> Option<String> {
         )
     } else if has("HDLCompiler") || has("HDLParsers") || has("Xst:") {
         Some("The VHDL did not compile; the first ERROR line above names the file and line.".into())
+    } else if has("Pack:1107") {
+        Some("An IO does not fit the pin it is LOC'd to; most often an output placed on an input-only pin (e.g. a switch pin, or a 500K board UCF used on the 1200K board). `open-nexys check` names the port and pin.".into())
     } else if has("Pack:2309") || has("Map:") && has("too many") || has("over-mapped") {
         Some("The design does not fit in the device.".into())
     } else if has("Place:1018") || has("CLOCK_DEDICATED_ROUTE") {
         Some("A clock enters on a non-clock pin. Use the board clock pin (B8 on the Nexys 2) or add `CLOCK_DEDICATED_ROUTE = FALSE` for that net.".into())
+    } else if has("Security:9c") || has("Map:258") || has("license") && has("ERROR") {
+        Some(LICENSE_HELP.into())
     } else if has("error while loading shared libraries") || has("libPortability") {
         Some(
             "ISE could not load its libraries. See the troubleshooting section of docs/INSTALL_ISE.md."
@@ -493,8 +584,17 @@ impl Backend for IseBackend {
                 if !missing.is_empty() {
                     details.push(format!("missing: {}", missing.join(", ")));
                 }
+                let p9np = wsl_network_provider();
+                if p9np {
+                    details.push(format!("problem: {P9NP_FIX}"));
+                }
+                let license = find_license();
+                match &license {
+                    Some(l) => details.push(format!("license: {l}")),
+                    None => details.push(format!("problem: {LICENSE_HELP}")),
+                }
                 ToolchainStatus {
-                    ok: missing.is_empty(),
+                    ok: missing.is_empty() && !p9np && license.is_some(),
                     summary: format!(
                         "ISE {} at {}",
                         ise.version.as_deref().unwrap_or("(unknown version)"),
@@ -525,33 +625,74 @@ impl Backend for IseBackend {
         let write = |name: String, body: String| {
             fs::write(work.join(&name), body).map_err(|e| BuildError::io(format!("writing {name}"), e))
         };
-        write(format!("{top}.prj"), prj_file(&project.sources))?;
+        // XST parses every file in the .prj, so testbenches (which use `wait for` and other
+        // simulation-only code) would stop synthesis. Leave them out.
+        let sim_only = crate::vhdl::scan_files(&project.sources)
+            .map(|s| s.simulation_only_files(top))
+            .unwrap_or_default();
+        let synth_sources: Vec<PathBuf> =
+            project.sources.iter().filter(|s| !sim_only.contains(s)).cloned().collect();
+        write(format!("{top}.prj"), prj_file(&synth_sources))?;
         write(format!("{top}.xst"), xst_script(top, &project.device.xst_part()))?;
         write(format!("{top}.ut"), bitgen_options(project.build.startup_clk.bitgen_value()))?;
 
         events(BuildEvent::Info(format!("Using {}", ise.root.display())));
         events(BuildEvent::Info(format!("Working directory: {}", work.display())));
+        for f in &sim_only {
+            events(BuildEvent::Info(format!("Leaving testbench {} out of synthesis", f.display())));
+        }
+        let p9np = wsl_network_provider();
+        if p9np {
+            events(BuildEvent::Output { line: format!("WARNING: {P9NP_FIX}"), kind: LineKind::Warning });
+        }
 
         let steps = flow_steps(req, &ucf);
         let total = steps.len();
         let mut warnings = 0usize;
         for (index, step) in steps.into_iter().enumerate() {
             events(BuildEvent::StageStarted { name: step.name, index, total });
-            let mut cmd = ise.command(step.tool);
-            cmd.args(&step.args).current_dir(&work);
             let mut errors = Vec::new();
-            let result = run_streaming(cmd, &req.cancel, &mut |line| {
-                let kind = LineKind::classify(&line);
-                match kind {
-                    LineKind::Error if errors.len() < 50 => errors.push(line.clone()),
-                    LineKind::Warning => warnings += 1,
-                    _ => {}
+            let mut attempt = 1;
+            let result = loop {
+                let mut cmd = ise.command(step.tool);
+                cmd.args(&step.args).current_dir(&work);
+                let result = run_streaming_watched(cmd, &req.cancel, Some(STARTUP_SILENCE), &mut |line| {
+                    let kind = LineKind::classify(&line);
+                    match kind {
+                        LineKind::Error if errors.len() < 50 => errors.push(line.clone()),
+                        LineKind::Warning => warnings += 1,
+                        _ => {}
+                    }
+                    events(BuildEvent::Output { line, kind });
+                });
+                // A hang while starting is usually SmartHeap's start-up race (see
+                // STARTUP_ATTEMPTS) and goes away on the next try. P9NP hangs every time.
+                if matches!(result, Err(RunError::Silent { .. })) && !p9np && attempt < STARTUP_ATTEMPTS {
+                    attempt += 1;
+                    events(BuildEvent::Info(format!(
+                        "{} hung while starting (an intermittent ISE 14.7 problem on recent Windows); retrying ({attempt}/{STARTUP_ATTEMPTS})",
+                        step.tool
+                    )));
+                    continue;
                 }
-                events(BuildEvent::Output { line, kind });
-            });
+                break result;
+            };
             let status = match result {
                 Ok(status) => status,
                 Err(RunError::Cancelled) => return Err(BuildError::Cancelled),
+                Err(e @ RunError::Silent { .. }) => {
+                    events(BuildEvent::StageFinished { name: step.name, ok: false });
+                    return Err(BuildError::StageFailed {
+                        stage: step.name,
+                        code: None,
+                        errors: vec![e.to_string()],
+                        hint: Some(if p9np {
+                            P9NP_FIX.to_string()
+                        } else {
+                            format!("The ISE tool hung while starting, {STARTUP_ATTEMPTS} times in a row. Run it by hand in a console to see why; see docs/INSTALL_ISE.md, Troubleshooting.")
+                        }),
+                    });
+                }
                 Err(e) => return Err(BuildError::io(step.name, std::io::Error::other(e.to_string()))),
             };
             events(BuildEvent::StageFinished { name: step.name, ok: status.success() });

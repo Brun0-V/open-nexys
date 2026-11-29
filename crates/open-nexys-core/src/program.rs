@@ -16,7 +16,7 @@ use std::process::Command;
 
 use crate::flash::{self, StartupClock};
 use crate::runner::{run_streaming, CancelToken, RunError};
-use crate::util::find_in_path;
+use crate::util::{find_in_path, tool_command};
 
 /// Digilent's USB vendor ID.
 pub const DIGILENT_VID: u16 = 0x1443;
@@ -35,6 +35,23 @@ impl std::fmt::Display for ToolKind {
             ToolKind::OpenFpgaLoader => "openFPGALoader",
             ToolKind::Adept => "Digilent Adept (djtgcfg)",
         })
+    }
+}
+
+impl ToolKind {
+    /// The executable that is missing when this tool was asked for, for error messages.
+    pub fn missing_name(&self) -> &'static str {
+        match self {
+            ToolKind::OpenFpgaLoader => "openFPGALoader",
+            ToolKind::Adept => "djtgcfg (Digilent Adept 2 Utilities)",
+        }
+    }
+
+    pub fn install_hint(&self) -> &'static str {
+        match self {
+            ToolKind::OpenFpgaLoader => "Install it (https://github.com/trabucayre/openFPGALoader, also in OSS CAD Suite), put it on PATH, or pass its location.",
+            ToolKind::Adept => "Install the Adept 2 Runtime and Utilities from Digilent (https://digilent.com/reference/software/adept/start), put djtgcfg on PATH, or pass its location.",
+        }
     }
 }
 
@@ -89,6 +106,8 @@ pub struct ProgramReport {
 pub enum ProgramError {
     #[error("no programming tool found. Install openFPGALoader (https://github.com/trabucayre/openFPGALoader, also in OSS CAD Suite) or Digilent Adept, or pass its location")]
     NoTool,
+    #[error("{} not found. {}", .0.missing_name(), .0.install_hint())]
+    RequestedToolMissing(ToolKind),
     #[error("{tool} is not installed or could not be started: {detail}")]
     ToolFailed { tool: ToolKind, detail: String },
     #[error("board not found: {0}")]
@@ -133,6 +152,30 @@ pub fn find_tool(kind: ToolKind, opts: &ProgramOptions) -> Option<PathBuf> {
 /// Digilent USB devices currently plugged in (Linux only; elsewhere returns empty).
 pub fn usb_digilent_pids() -> Vec<u16> {
     let mut out = Vec::new();
+    if cfg!(windows) {
+        // `pnputil /enum-devices` (Windows 10 2004+). The labels are localized, but the
+        // instance IDs (`USB\VID_1443&PID_0005\...`) are not.
+        let mut cmd = Command::new("pnputil");
+        cmd.args(["/enum-devices", "/connected"]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        if let Ok(o) = cmd.output() {
+            let text = String::from_utf8_lossy(&o.stdout).to_ascii_uppercase();
+            let tag = format!("USB\\VID_{DIGILENT_VID:04X}&PID_");
+            for (i, _) in text.match_indices(&tag) {
+                let hex = text.get(i + tag.len()..i + tag.len() + 4);
+                if let Some(pid) = hex.and_then(|h| u16::from_str_radix(h, 16).ok()) {
+                    if !out.contains(&pid) {
+                        out.push(pid);
+                    }
+                }
+            }
+        }
+        return out;
+    }
     if let Ok(dir) = std::fs::read_dir("/sys/bus/usb/devices") {
         for e in dir.flatten() {
             let read = |f: &str| std::fs::read_to_string(e.path().join(f)).ok();
@@ -280,7 +323,7 @@ pub fn program(
         None if find_tool(ToolKind::Adept, opts).is_some() => ToolKind::Adept,
         None => return Err(ProgramError::NoTool),
     };
-    let exe = find_tool(tool, opts).ok_or(ProgramError::NoTool)?;
+    let exe = find_tool(tool, opts).ok_or(ProgramError::RequestedToolMissing(tool))?;
     let file = prepare_bitstream(bit, target, log)?;
     match tool {
         ToolKind::OpenFpgaLoader => program_ofl(&exe, &file, target, opts, cancel, log),
@@ -312,7 +355,7 @@ fn program_ofl(
         vec![None]
     };
     let base = |pid: Option<u16>| {
-        let mut c = Command::new(exe);
+        let mut c = tool_command(exe);
         c.args(["-c", &cable]);
         if let Some(pid) = pid {
             c.args(["--vid", &format!("0x{DIGILENT_VID:04x}"), "--pid", &format!("0x{pid:04x}")]);
@@ -341,6 +384,8 @@ fn program_ofl(
     if chain.is_empty() {
         let hint = if cfg!(target_os = "linux") {
             " Is the board plugged in and switched on? On Linux the USB device also needs permissions (see docs/PROGRAMMING.md for the udev rule)."
+        } else if cfg!(windows) && !usb_digilent_pids().is_empty() {
+            " The board is connected, but openFPGALoader cannot open it: it is probably bound to Digilent's Adept driver (ISE installs it), not WinUSB. Install the Digilent Adept 2 Utilities so Open Nexys can use djtgcfg, or switch the device to WinUSB with Zadig (see docs/PROGRAMMING.md)."
         } else {
             " Is the board plugged in and switched on?"
         };
@@ -370,7 +415,7 @@ fn program_adept(
     let device = match &opts.adept_device {
         Some(d) => d.clone(),
         None => {
-            let mut cmd = Command::new(exe);
+            let mut cmd = tool_command(exe);
             cmd.arg("enum");
             let (_, _, lines) = run(cmd, cancel, tool, log)?;
             let devs = parse_adept_enum(&lines);
@@ -383,7 +428,7 @@ fn program_adept(
                 })?
         }
     };
-    let mut cmd = Command::new(exe);
+    let mut cmd = tool_command(exe);
     cmd.args(["init", "-d", &device]);
     let (_, _, lines) = run(cmd, cancel, tool, log)?;
     let chain = parse_adept_init(&lines);
@@ -403,7 +448,7 @@ fn program_adept(
         file.to_path_buf()
     };
     log(format!("Programming {} (chain position {}) with {}", dev.name, dev.index, send.display()));
-    let mut cmd = Command::new(exe);
+    let mut cmd = tool_command(exe);
     cmd.args(["prog", "-d", &device, "-i", &dev.index.to_string(), "-f"]).arg(&send);
     let (ok, code, lines) = run(cmd, cancel, tool, log)?;
     let succeeded = lines.iter().any(|l| l.contains("succeeded"));
@@ -419,6 +464,13 @@ mod tests {
 
     fn lines(s: &str) -> Vec<String> {
         s.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn requested_tool_missing_names_it() {
+        let msg = ProgramError::RequestedToolMissing(ToolKind::Adept).to_string();
+        assert!(msg.starts_with("djtgcfg (Digilent Adept 2 Utilities) not found."), "{msg}");
+        assert!(!msg.contains("openFPGALoader"), "{msg}");
     }
 
     #[test]

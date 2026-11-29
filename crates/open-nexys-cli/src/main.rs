@@ -547,7 +547,7 @@ fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
     if json_mode() {
         emit(serde_json::json!({"event": "result", "ok": any_ok}));
     } else if !any_ok {
-        println!("\nNo toolchain found: install ISE 14.7 WebPACK (docs/INSTALL_ISE.md) or OSS CAD Suite (docs/OPEN_FLOW.md).");
+        println!("\nNo working toolchain. Fix a \"problem:\" listed above, or install ISE 14.7 WebPACK (docs/INSTALL_ISE.md) or OSS CAD Suite (docs/OPEN_FLOW.md).");
     }
     Ok(if any_ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

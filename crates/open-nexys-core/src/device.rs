@@ -67,6 +67,26 @@ impl Device {
             _ => None,
         }
     }
+
+    /// Package pins of this device that cannot drive (input-only IOBs), upper-case, from the
+    /// fabric database. `None` when the device is not in the database. Loading the database
+    /// takes a moment, so results are cached for the life of the process.
+    pub fn input_only_pins(&self) -> Option<std::sync::Arc<std::collections::BTreeSet<String>>> {
+        use std::collections::{BTreeSet, HashMap};
+        use std::sync::{Arc, Mutex, OnceLock};
+        type Cache = Mutex<HashMap<(String, String), Option<Arc<BTreeSet<String>>>>>;
+        static FABRIC: OnceLock<Option<open_nexys_fabric::Fabric>> = OnceLock::new();
+        static CACHE: OnceLock<Cache> = OnceLock::new();
+        let key = (self.part.to_ascii_lowercase(), self.package.to_ascii_lowercase());
+        let cache = CACHE.get_or_init(Default::default);
+        if let Some(hit) = cache.lock().ok()?.get(&key) {
+            return hit.clone();
+        }
+        let fabric = FABRIC.get_or_init(|| open_nexys_fabric::Fabric::load().ok()).as_ref();
+        let pins = fabric.and_then(|f| f.input_only_pins(&key.0, &key.1).ok()).map(Arc::new);
+        cache.lock().ok()?.insert(key, pins.clone());
+        pins
+    }
 }
 
 fn is_bga_ball(pin: &str, rows: &[&str], cols: u32) -> bool {

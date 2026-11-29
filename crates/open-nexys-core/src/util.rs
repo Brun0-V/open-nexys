@@ -37,6 +37,26 @@ pub fn is_executable(path: &Path) -> bool {
     }
 }
 
+/// A [`Command`](std::process::Command) for an external tool. On Windows, a sibling `lib`
+/// folder (the OSS CAD Suite layout: `bin\yosys.exe` + `lib\*.dll`) is put on `PATH` so the
+/// tool finds its DLLs even when only `bin` is on `PATH` or the tool was given by full path.
+pub fn tool_command(exe: &Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    if cfg!(windows) {
+        let lib = exe.parent().and_then(Path::parent).map(|p| p.join("lib")).filter(|l| l.is_dir());
+        if let Some(lib) = lib {
+            let mut dirs = vec![lib];
+            if let Some(existing) = std::env::var_os("PATH") {
+                dirs.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(path) = std::env::join_paths(dirs) {
+                cmd.env("PATH", path);
+            }
+        }
+    }
+    cmd
+}
+
 /// Name of an executable on the current OS (`xst` -> `xst.exe` on Windows).
 pub fn exe_name(name: &str) -> String {
     if cfg!(windows) {

@@ -22,6 +22,10 @@ open-source software:
 1. Install the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)
    (Linux and Windows builds are available) and put its `bin` folder on `PATH`, or set
    `OPEN_NEXYS_YOSYS` to the `yosys` executable.
+   **Windows:** the Windows OSS CAD Suite has no GHDL. Also download GHDL
+   (`ghdl-mcode-*-ucrt64.zip` from the [GHDL releases](https://github.com/ghdl/ghdl/releases)),
+   unzip it and put its `bin` folder on `PATH`, or set `OPEN_NEXYS_GHDL` to `ghdl.exe`. Without
+   the Yosys plugin, Open Nexys runs `ghdl --synth --out=verilog` and gives the result to Yosys.
 2. `open-nexys doctor` should report the open backend as `ok`.
 3. Build with `open-nexys build --backend open`, or set `backend = "open"` in `nexys.toml`,
    or pick *Open source* in the GUI.

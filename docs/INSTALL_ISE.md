@@ -32,9 +32,16 @@ Choose the **ISE WebPACK** edition. It is free and supports the XC3S500E and XC3
 ### License
 
 WebPACK needs a free license file. In the installer's license manager, choose
-*Get Free ISE WebPACK License*. Alternatively, generate it on AMD's licensing site and
-point `XILINXD_LICENSE_FILE` at the `Xilinx.lic` you download. If `xst` complains
-about a license, this is why.
+*Get Free ISE WebPACK License*. Alternatively, generate it on AMD's licensing site
+(<https://www.xilinx.com/getlicense>, free account, product "ISE WebPACK License") and save
+the `Xilinx.lic` you download in `C:\.Xilinx` on Windows or `~/.Xilinx` on Linux, or point
+`XILINXD_LICENSE_FILE` at it. On Windows, ISE itself only looks in `C:\.Xilinx`; it ignores
+`HOME` and your user folder. Open Nexys also accepts `C:\Users\<you>\.Xilinx\Xilinx.lic`
+and passes that file to ISE.
+
+Without a license, synthesis and translation still work, but map stops with
+`ERROR:Security:9c - No 'ISE' nor 'WebPack' feature ... was available`.
+`open-nexys doctor` reports a missing license file.
 
 ## 3. Check that Open Nexys finds it
 
@@ -54,6 +61,34 @@ or even `ISE_DS/ISE/bin/lin64`. Open Nexys finds the tools from any of them and 
 environment that `settings64.sh` / `settings64.bat` would.
 
 ## Troubleshooting
+
+* **Windows: the build sits at "Synthesize (XST)" and nothing happens; even `xst -help`
+  never returns.** This happens when WSL is installed. WSL registers a network provider,
+  `P9NP`. While loading, ISE's `libPortability.dll` lists network drives, and `p9np.dll`
+  deadlocks the process before it prints anything. It affects every ISE command-line tool.
+  `open-nexys doctor` reports it, and a build stops instead of hanging. The fix is to take `P9NP` out of the network provider order. Run this in an
+  **administrator** PowerShell:
+  ```powershell
+  $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\NetworkProvider'
+  foreach ($s in 'Order', 'HwOrder') {
+      $o = (Get-ItemProperty "$k\$s").ProviderOrder
+      Set-ItemProperty "$k\$s" ProviderOrder (($o -split ',' | Where-Object { $_ -ne 'P9NP' }) -join ',')
+  }
+  ```
+  WSL and `wsl.exe` keep working, but Windows programs (Explorer included) probably can't open
+  `\\wsl$` / `\\wsl.localhost` paths while it is removed. To undo, add `P9NP` back after `RDPNP`
+  in both values. A WSL update can register it again.
+* **Windows: "map hung while starting … retrying".** map, par and trce link the SmartHeap
+  allocator (`SHSMP64.dll`). On recent Windows builds its start-up code sometimes spins
+  forever walking the process heap, before the tool prints anything. Here it happened in
+  one start out of every two to four. A fresh process usually gets through, so Open Nexys
+  stops a tool that stays silent for 15 s and starts it again (up to 10 times). The retries
+  only cost a few seconds each. Replacing `libPortability.dll` with `libPortabilityNOSH.dll`,
+  the usual fix for the GUI crash below, does not help here: these tools load SmartHeap
+  themselves.
+* **Windows: the installer's unattended mode (`batchxsetup`) spins forever.** Use the normal
+  `xsetup.exe` and accept the UAC prompt. If the graphical installer stops at about 91 %
+  (`xwebtalk.exe`), the tools are already installed and you can close it.
 
 * **Linux: `error while loading shared libraries: libXXX.so.N`.** A few ISE tools link
   against old system libraries. Install your distribution's compatibility package

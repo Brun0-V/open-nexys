@@ -66,6 +66,48 @@ impl Fabric {
             .ok_or_else(|| FabricError::UnknownDevice(name.to_string()))?;
         Ok((dev, &self.db.chips[dev.chip]))
     }
+
+    /// Package pins of `device` that are input-only (their IOB has no output driver), upper-case.
+    /// Which balls these are depends on the die: e.g. FG320 E17 is a full IO on the XC3S500E
+    /// but input-only on the XC3S1200E.
+    pub fn input_only_pins(
+        &self,
+        device: &str,
+        package: &str,
+    ) -> Result<std::collections::BTreeSet<String>, FabricError> {
+        let (dev, chip) = self.device(device)?;
+        let bond_id = dev
+            .bonds
+            .get(package)
+            .map(|(_, b)| *b)
+            .ok_or_else(|| FabricError::UnknownDevice(format!("{device}-{package}")))?;
+        let bond = &self.db.bonds[bond_id];
+        let edev = chip.expand_grid(&self.db.int);
+        let mut input_only = std::collections::HashSet::new();
+        for (_, tile) in edev.egrid.tiles() {
+            let tcls = &edev.egrid.db.tile_classes[tile.class];
+            if !tcls.name.starts_with("IOB_") {
+                continue;
+            }
+            let data = virtex2::iob::get_iob_data(chip.kind, tile.class);
+            for e in &data.iobs {
+                if e.kind == virtex2::iob::IobKind::Ibuf {
+                    input_only.insert((tile.cells[e.cell], e.ioi));
+                }
+            }
+        }
+        Ok(bond
+            .pins
+            .iter()
+            .filter(|(_, pads)| {
+                pads.iter().any(|p| {
+                    edev.egrid.db.bel_slots[p.bel.slot].name.starts_with("IOI")
+                        && input_only.contains(&(p.bel.cell, p.bel.slot))
+                })
+            })
+            .map(|(pin, _)| pin.to_ascii_uppercase())
+            .collect())
+    }
 }
 
 /// The configuration data inside a `.bit` file (everything after the header), plus the

@@ -48,6 +48,20 @@ It programs the Platform Flash from an `.mcs` image, which Open Nexys generates.
 Force a tool with `--tool openfpgaloader` or `--tool adept`, or point to it with the
 `OPEN_NEXYS_OPENFPGALOADER` / `OPEN_NEXYS_DJTGCFG` environment variables.
 
+## Windows: USB drivers
+
+On Windows only one driver can own the board's USB port, and the two tools need different ones:
+
+| Driver | Who installs it | Works with |
+|---|---|---|
+| Digilent Adept (`dmodusb`) | the Adept Runtime, and the **ISE 14.7 installer** (cable drivers) | Adept (`djtgcfg`), iMPACT |
+| WinUSB | [Zadig](https://zadig.akeo.ie/): pick "Digilent Onboard USB" (`1443:0005`), choose WinUSB | openFPGALoader |
+
+After installing ISE, the board usually already has the Adept driver. Then install the
+**Adept 2 Utilities** (which provide `djtgcfg`) from Digilent's Adept page, and `open-nexys program` uses them.
+If openFPGALoader reports `failed to open Digilent Adept USB device` while the board is plugged in,
+it's this driver mismatch.
+
 ## Linux: USB permissions
 
 Without a udev rule, only root can open the board. Create `/etc/udev/rules.d/52-digilent.rules`:

@@ -14,8 +14,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
 
 use super::{
     Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest, BuildSummary, LineKind,
@@ -24,7 +23,7 @@ use super::{
 use crate::project::StartupClk;
 use crate::runner::{run_streaming, CancelToken, RunError};
 use crate::ucf;
-use crate::util::find_in_path;
+use crate::util::{find_in_path, tool_command};
 use crate::vhdl::is_vhdl;
 
 /// Cycles of self-check simulation run on every open build.
@@ -49,7 +48,7 @@ impl OpenBackend {
 
     /// Whether Yosys can run the `ghdl` command, and whether it needs `-m ghdl` for it.
     /// Elaborates a one-line entity: option-only invocations do not tell the cases apart.
-    fn ghdl_plugin(&self, yosys: &PathBuf) -> Option<bool> {
+    fn ghdl_plugin(&self, yosys: &Path) -> Option<bool> {
         let dir = std::env::temp_dir().join(format!("open-nexys-probe-{}", std::process::id()));
         fs::create_dir_all(&dir).ok()?;
         let file = dir.join("probe.vhd");
@@ -59,7 +58,7 @@ impl OpenBackend {
         let script = "ghdl probe.vhd -e probe".to_string();
         let mut found = None;
         for with_module in [true, false] {
-            let mut cmd = Command::new(yosys);
+            let mut cmd = tool_command(yosys);
             if with_module {
                 cmd.args(["-m", "ghdl"]);
             }
@@ -78,6 +77,32 @@ impl OpenBackend {
         }
         let _ = fs::remove_dir_all(&dir);
         found
+    }
+}
+
+/// How VHDL gets into Yosys.
+#[derive(Debug, Clone)]
+enum VhdlFrontend {
+    /// Yosys' `ghdl` command; `true` when it needs `-m ghdl`.
+    Plugin(bool),
+    /// No plugin (e.g. the Windows OSS CAD Suite): a standalone GHDL writes Verilog
+    /// (`ghdl --synth --out=verilog`) that Yosys then reads.
+    Standalone(PathBuf),
+}
+
+impl OpenBackend {
+    fn ghdl(&self) -> Option<PathBuf> {
+        self.tools
+            .ghdl
+            .clone()
+            .or_else(|| std::env::var_os("OPEN_NEXYS_GHDL").map(PathBuf::from))
+            .or_else(|| find_in_path("ghdl"))
+    }
+
+    fn vhdl_frontend(&self, yosys: &Path) -> Option<VhdlFrontend> {
+        self.ghdl_plugin(yosys)
+            .map(VhdlFrontend::Plugin)
+            .or_else(|| self.ghdl().map(VhdlFrontend::Standalone))
     }
 }
 
@@ -120,15 +145,49 @@ impl Backend for OpenBackend {
             };
         };
         let mut details = vec![format!("yosys: {}", yosys.display())];
-        let plugin = self.ghdl_plugin(&yosys);
-        match plugin {
-            Some(m) => details
-                .push(format!("ghdl plugin: available{}", if m { " (-m ghdl)" } else { " (built in)" })),
-            None => details.push("ghdl plugin: missing (needed for VHDL)".into()),
+        // Make sure Yosys starts at all (on Windows a missing DLL folder makes it exit at
+        // once), or the plugin probe below just looks like "no plugin".
+        let mut version = tool_command(&yosys);
+        version.arg("-V");
+        let mut first = String::new();
+        let started = run_streaming(version, &CancelToken::new(), &mut |l| {
+            if first.is_empty() {
+                first = l;
+            }
+        });
+        match started {
+            Ok(s) if s.success() => {}
+            other => {
+                let why = match other {
+                    Ok(s) => format!("exit code {}", s.code().map_or("?".into(), |c| format!("{c:#x}"))),
+                    Err(e) => e.to_string(),
+                };
+                return ToolchainStatus {
+                    ok: false,
+                    summary: format!("yosys at {} does not start ({why})", yosys.display()),
+                    details: vec![
+                        "with OSS CAD Suite on Windows, run its environment.bat or put its lib folder on PATH".into(),
+                    ],
+                };
+            }
+        }
+        details[0] = format!("yosys: {} ({first})", yosys.display());
+        let frontend = self.vhdl_frontend(&yosys);
+        match &frontend {
+            Some(VhdlFrontend::Plugin(m)) => details
+                .push(format!("ghdl plugin: available{}", if *m { " (-m ghdl)" } else { " (built in)" })),
+            Some(VhdlFrontend::Standalone(g)) => {
+                details.push(format!("ghdl: {} (standalone, via Verilog; no Yosys plugin)", g.display()))
+            }
+            None => details.push(
+                "ghdl: missing (needed for VHDL). Install the Yosys ghdl plugin, or put GHDL \
+                 (https://github.com/ghdl/ghdl/releases) on PATH / set OPEN_NEXYS_GHDL"
+                    .into(),
+            ),
         }
         details.push("place & route + bitstream: built in (experimental; no timing analysis)".into());
         ToolchainStatus {
-            ok: plugin.is_some(),
+            ok: frontend.is_some(),
             summary: format!("GHDL + Yosys at {}", yosys.display()),
             details,
         }
@@ -186,12 +245,83 @@ impl Backend for OpenBackend {
                 verilog.push(name)
             }
         }
+        let frontend = if vhdl.is_empty() {
+            None
+        } else {
+            Some(self.vhdl_frontend(&yosys).ok_or_else(|| {
+                BuildError::ToolchainMissing(
+                    "no way to read VHDL: Yosys has no `ghdl` plugin and no `ghdl` was found. Install \
+                     GHDL (https://github.com/ghdl/ghdl/releases) and put it on PATH or set OPEN_NEXYS_GHDL"
+                        .into(),
+                )
+            })?)
+        };
+        let map_paths = |line: String| {
+            let mut line = line;
+            for (copy, orig) in &copies {
+                if line.contains(copy.as_str()) {
+                    line = line.replace(copy.as_str(), orig);
+                }
+            }
+            line
+        };
+
+        let stage = "Synthesize (GHDL + Yosys)";
+        events(BuildEvent::StageStarted { name: stage, index: 0, total: STAGES });
+        let mut errors = Vec::new();
+        let mut warnings = 0usize;
+
         let mut script = String::new();
         for v in &verilog {
             script.push_str(&format!("read_verilog {v}\n"));
         }
-        if !vhdl.is_empty() {
-            script.push_str(&format!("ghdl --std=08 -fsynopsys {} -e {top}\n", vhdl.join(" ")));
+        match &frontend {
+            Some(VhdlFrontend::Plugin(_)) => {
+                script.push_str(&format!("ghdl --std=08 -fsynopsys {} -e {top}\n", vhdl.join(" ")));
+            }
+            Some(VhdlFrontend::Standalone(ghdl)) => {
+                let out_v = format!("{top}_ghdl.v");
+                let mut cmd = tool_command(ghdl);
+                cmd.args(["--synth", "--std=08", "-fsynopsys", "--out=verilog"])
+                    .args(&vhdl)
+                    .args(["-e", top.as_str()])
+                    .current_dir(&work)
+                    .stdin(std::process::Stdio::null());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+                }
+                let out =
+                    cmd.output().map_err(|e| BuildError::io(format!("running {}", ghdl.display()), e))?;
+                for line in String::from_utf8_lossy(&out.stderr).lines() {
+                    let line = map_paths(line.to_string());
+                    let kind = if line.contains(":error:") || line.contains("error:") {
+                        LineKind::Error
+                    } else {
+                        LineKind::classify(&line)
+                    };
+                    match kind {
+                        LineKind::Error => errors.push(line.clone()),
+                        LineKind::Warning => warnings += 1,
+                        LineKind::Normal => {}
+                    }
+                    events(BuildEvent::Output { line, kind });
+                }
+                if !out.status.success() {
+                    events(BuildEvent::StageFinished { name: stage, ok: false });
+                    return Err(BuildError::StageFailed {
+                        stage,
+                        code: out.status.code(),
+                        errors,
+                        hint: Some("GHDL could not synthesize the VHDL; see the first error above.".into()),
+                    });
+                }
+                fs::write(work.join(&out_v), &out.stdout)
+                    .map_err(|e| BuildError::io(format!("writing {out_v}"), e))?;
+                script.push_str(&format!("read_verilog {out_v}\n"));
+            }
+            None => {}
         }
         // Only primitives the open place & route understands: plain LUTs and flip-flops.
         script.push_str(&format!(
@@ -199,32 +329,13 @@ impl Backend for OpenBackend {
              stat\nwrite_json {top}.json\n"
         ));
         fs::write(work.join("synth.ys"), &script).map_err(|e| BuildError::io("writing synth.ys", e))?;
-        let needs_module = if vhdl.is_empty() {
-            false
-        } else {
-            self.ghdl_plugin(&yosys).ok_or_else(|| {
-                BuildError::ToolchainMissing(
-                    "Yosys has no `ghdl` plugin; install OSS CAD Suite, which bundles it".into(),
-                )
-            })?
-        };
-
-        let stage = "Synthesize (GHDL + Yosys)";
-        events(BuildEvent::StageStarted { name: stage, index: 0, total: STAGES });
-        let mut cmd = Command::new(&yosys);
-        if needs_module {
+        let mut cmd = tool_command(&yosys);
+        if matches!(frontend, Some(VhdlFrontend::Plugin(true))) {
             cmd.args(["-m", "ghdl"]);
         }
         cmd.args(["-l", "yosys.log", "-s", "synth.ys"]).current_dir(&work);
-        let mut errors = Vec::new();
-        let mut warnings = 0usize;
         let status = run_streaming(cmd, &req.cancel, &mut |line| {
-            let mut line = line;
-            for (copy, orig) in &copies {
-                if line.contains(copy.as_str()) {
-                    line = line.replace(copy.as_str(), orig);
-                }
-            }
+            let line = map_paths(line);
             let kind = LineKind::classify(&line);
             match kind {
                 LineKind::Error => errors.push(line.clone()),

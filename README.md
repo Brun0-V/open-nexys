@@ -102,6 +102,9 @@ out_dir = "build"
 allow_unmatched_constraints = false
 ```
 
+Testbenches can stay in `sources`: a file whose entities have no ports and are not instantiated
+by the design is left out of ISE synthesis (XST rejects `wait for` and other simulation-only code).
+
 See [`examples/blinky`](examples/blinky) for a complete project.
 
 ## What the checks catch
@@ -112,6 +115,7 @@ Before spending a minute in ISE, `check` and `build` catch the usual mistakes, w
 error: nexys2.ucf:30: net `sw<0>` is not a port of top entity `system_top` (comment it out, or allow unmatched constraints)
 error: nexys2.ucf:31: pin K14 is assigned to both `led<3>` (line 20) and `led<8>`
 error: nexys2.ucf:31: net `led<8>`: index 8 is outside port `led` (0 to 7)
+error: nexys2.ucf:14: `led<4>` is an output but E17 is an input-only pin on the XC3S1200E (it can drive on the Nexys 2 500K: is this UCF for the 500K board? ...)
 warning: system_top.vhd:30: top-level port without a LOC constraint: an<3>; ISE will pick a pin at random
 ```
 

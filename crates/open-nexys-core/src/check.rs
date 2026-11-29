@@ -11,7 +11,7 @@ use std::path::Path;
 use crate::device::Device;
 use crate::diagnostics::{Diagnostic, Severity};
 use crate::ucf::UcfFile;
-use crate::vhdl::Entity;
+use crate::vhdl::{Entity, PortDir};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CheckOptions {
@@ -30,6 +30,7 @@ pub fn check_constraints(
     let mut pin_owner: HashMap<String, (String, usize)> = HashMap::new();
     let mut net_pin: HashMap<String, (String, usize)> = HashMap::new();
     let at = |d: Diagnostic, line: usize| d.at(ucf_path, line);
+    let input_only = top.and_then(|_| device.input_only_pins());
 
     for net in ucf.nets() {
         if let Some(loc) = net.loc() {
@@ -79,6 +80,26 @@ pub fn check_constraints(
 
         let Some(top) = top else { continue };
         let (base, index) = net.base_and_index();
+        // An output on an input-only ball fails late and cryptically in both flows
+        // (ISE Pack:1107, open flow "OUTPUT_ENABLE not present"), so catch it here.
+        if let (Some(loc), Some(port), Some(inputs)) = (net.loc(), top.port(base), input_only.as_deref()) {
+            if port.dir != PortDir::In {
+                for pin in loc.split(',').map(|p| p.trim().to_ascii_uppercase()) {
+                    if inputs.contains(&pin) {
+                        diags.push(at(
+                            Diagnostic::error(format!(
+                                "`{}` is an {} but {pin} is an input-only pin on the {}{}",
+                                net.name,
+                                if port.dir == PortDir::Out { "output" } else { "inout port" },
+                                device.part.to_ascii_uppercase(),
+                                other_board_note(device, &pin),
+                            )),
+                            net.line,
+                        ));
+                    }
+                }
+            }
+        }
         let unmatched = if opts.allow_unmatched { Severity::Warning } else { Severity::Error };
         match top.port(base) {
             None => {
@@ -96,6 +117,8 @@ pub fn check_constraints(
                     ));
                 }
             }
+            // A type we cannot see (e.g. a subtype from a package): nothing to check.
+            Some(port) if !port.known_type => {}
             Some(port) => match (port.is_vector, index) {
                 (false, Some(_)) => diags.push(at(
                     Diagnostic::error(format!(
@@ -141,6 +164,15 @@ pub fn check_constraints(
         for port in &top.ports {
             let placed = |name: &str| net_pin.contains_key(&name.to_ascii_lowercase());
             let missing: Vec<String> = match (port.is_vector, port.indices()) {
+                // Unknown width: fine if the port or any bit of it has a pin.
+                _ if !port.known_type => {
+                    let base = port.name.to_ascii_lowercase();
+                    if net_pin.keys().any(|n| crate::ucf::split_bus_name(n).0 == base) {
+                        Vec::new()
+                    } else {
+                        vec![port.name.clone()]
+                    }
+                }
                 (true, Some(range)) => range
                     .filter(|i| {
                         !["<", "(", "["]
@@ -170,6 +202,28 @@ pub fn check_constraints(
         }
     }
     diags
+}
+
+/// When `pin` can drive on the other Nexys 2 die, the UCF was probably written for the other
+/// board (the 500K and 1200K boards wire LD4-LD7 to different balls).
+fn other_board_note(device: &Device, pin: &str) -> String {
+    let (this, other, other_name) = if device.part.eq_ignore_ascii_case("xc3s1200e") {
+        ("1200K", Device::nexys2_500k(), "500K")
+    } else if device.part.eq_ignore_ascii_case("xc3s500e") {
+        ("500K", Device::nexys2_1200k(), "1200K")
+    } else {
+        return String::new();
+    };
+    if !device.package.eq_ignore_ascii_case(&other.package) {
+        return String::new();
+    }
+    match other.input_only_pins() {
+        Some(p) if !p.contains(pin) => format!(
+            " (it can drive on the Nexys 2 {other_name}: is this UCF for the {other_name} board? \
+             The {this} board wires some LEDs to different pins)"
+        ),
+        _ => String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -217,6 +271,53 @@ mod tests {
         assert!(all.contains("`Z99` is not a pin"), "{all}");
         assert!(all.contains("index 5 is outside"), "{all}");
         assert!(all.contains("without a LOC constraint: led<1>"), "{all}");
+    }
+
+    #[test]
+    fn output_on_input_only_pin() {
+        let top = "entity t is port(clk : in std_logic; sw : in std_logic; led : out std_logic_vector(1 downto 0)); end t;";
+        // Inputs on input-only balls (clock B8, switch G18) are fine.
+        let ok = "NET clk LOC=B8; NET sw LOC=G18; NET \"led<0>\" LOC=J14; NET \"led<1>\" LOC=J15;";
+        assert!(run(ok, top, false).is_empty());
+        let d = run(
+            "NET clk LOC=B8; NET sw LOC=H18; NET \"led<0>\" LOC=G18; NET \"led<1>\" LOC=J15;",
+            top,
+            false,
+        );
+        assert_eq!(d.len(), 1, "{d:?}");
+        let msg = d[0].to_string();
+        assert!(msg.contains("`led<0>` is an output but G18 is an input-only pin on the XC3S500E"), "{msg}");
+        assert!(!msg.contains("1200K board"), "{msg}");
+    }
+
+    #[test]
+    fn wrong_board_ucf_is_explained() {
+        let (u, _) = ucf::parse("NET clk LOC=B8; NET led LOC=E17;");
+        let scan = scan_source(
+            "entity t is port(clk : in std_logic; led : out std_logic); end t;",
+            Path::new("t.vhd"),
+        );
+        let d = check_constraints(
+            &u,
+            Path::new("top.ucf"),
+            scan.entities.first(),
+            &Device::nexys2_1200k(),
+            CheckOptions::default(),
+        );
+        assert_eq!(d.len(), 1, "{d:?}");
+        let msg = d[0].to_string();
+        assert!(msg.contains("E17 is an input-only pin on the XC3S1200E"), "{msg}");
+        assert!(msg.contains("UCF for the 500K board"), "{msg}");
+    }
+
+    #[test]
+    fn package_typed_port_is_not_flagged() {
+        let top = "entity t is port(clk : in std_logic; led : out byte_t); end t;";
+        let d = run("NET clk LOC=B8; NET \"led<0>\" LOC=J14; NET \"led<1>\" LOC=J15;", top, false);
+        assert!(d.is_empty(), "{d:?}");
+        let d = run("NET clk LOC=B8;", top, false);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].to_string().contains("without a LOC constraint: led"), "{d:?}");
     }
 
     #[test]

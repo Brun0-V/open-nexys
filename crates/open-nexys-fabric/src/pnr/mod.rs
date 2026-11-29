@@ -528,6 +528,14 @@ pub fn run(
         match io.kind {
             IoKind::Input => input_pads.push(bel),
             IoKind::Output => {
+                if !cfg.has_attr(itile, islot, "OUTPUT_ENABLE") {
+                    return Err(format!(
+                        "port `{}` is an output but {} is an input-only pin on the {}",
+                        io.port,
+                        io_bel[&io.port].0,
+                        opts.device.to_ascii_uppercase()
+                    ));
+                }
                 cfg.set_attr(itile, islot, "OUTPUT_ENABLE", Val::Bits(0b11))?;
                 cfg.set_attr(itile, islot, "S3E_PDRIVE", Val::Bits(0xe))?;
                 cfg.set_attr(itile, islot, "S3E_NDRIVE", Val::Bits(0x6))?;
