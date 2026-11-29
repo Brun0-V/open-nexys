@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+Released together with `open-nexys` 0.4.1: programming the FPGA and the Platform Flash works
+right after installing ISE (or Digilent's Adept Runtime), through the Digilent runtime
+Open Nexys now drives itself. No changes to the extension itself.
+
 ## 0.4.0
 
 Released together with `open-nexys` 0.4.0 (Windows fixes for ISE builds, the open flow without

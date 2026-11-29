@@ -1,12 +1,14 @@
 //! Program the Nexys 2 over its on-board USB port.
 //!
-//! Two tools are supported:
+//! Three ways are supported:
 //!
+//! * The **Digilent Adept runtime** (`dmgr`/`djtg`), driven directly with built-in JTAG code
+//!   (see [`crate::adept`]). ISE 14.7 installs it with the board's USB driver.
 //! * **openFPGALoader** (open source, Linux/Windows/macOS) with its `digilent_adept`
 //!   cable driver, which talks to the board's Digilent USB programmer directly.
-//! * **Digilent Adept** command-line utilities (`djtgcfg`, Windows/Linux).
+//! * **Digilent Adept** command-line utilities (`djtgcfg`), when the runtime cannot be loaded.
 //!
-//! Both see the board's JTAG chain: the FPGA (XC3S500E or XC3S1200E) and the XCF04S
+//! All see the board's JTAG chain: the FPGA (XC3S500E or XC3S1200E) and the XCF04S
 //! Platform Flash. The chain is detected first, then the right device is programmed.
 //! Bitstreams are adjusted automatically: JTAG loads get a JTAG start-up clock, flash
 //! images a CCLK start-up clock (needed to boot from the flash).
@@ -14,6 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::adept;
 use crate::flash::{self, StartupClock};
 use crate::runner::{run_streaming, CancelToken, RunError};
 use crate::util::{find_in_path, tool_command};
@@ -33,7 +36,7 @@ impl std::fmt::Display for ToolKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             ToolKind::OpenFpgaLoader => "openFPGALoader",
-            ToolKind::Adept => "Digilent Adept (djtgcfg)",
+            ToolKind::Adept => "Digilent Adept",
         })
     }
 }
@@ -43,14 +46,14 @@ impl ToolKind {
     pub fn missing_name(&self) -> &'static str {
         match self {
             ToolKind::OpenFpgaLoader => "openFPGALoader",
-            ToolKind::Adept => "djtgcfg (Digilent Adept 2 Utilities)",
+            ToolKind::Adept => "Digilent Adept runtime (djtg)",
         }
     }
 
     pub fn install_hint(&self) -> &'static str {
         match self {
             ToolKind::OpenFpgaLoader => "Install it (https://github.com/trabucayre/openFPGALoader, also in OSS CAD Suite), put it on PATH, or pass its location.",
-            ToolKind::Adept => "Install the Adept 2 Runtime and Utilities from Digilent (https://digilent.com/reference/software/adept/start), put djtgcfg on PATH, or pass its location.",
+            ToolKind::Adept => "ISE 14.7 installs it; otherwise install the free Adept 2 Runtime from Digilent (https://digilent.com/reference/software/adept/start).",
         }
     }
 }
@@ -65,7 +68,7 @@ pub enum Target {
 
 #[derive(Debug, Clone, Default)]
 pub struct ProgramOptions {
-    /// Force a tool; otherwise openFPGALoader is preferred, then Adept.
+    /// Force a tool; otherwise the Adept runtime is used when it sees a board, else openFPGALoader.
     pub tool: Option<ToolKind>,
     pub openfpgaloader: Option<PathBuf>,
     pub djtgcfg: Option<PathBuf>,
@@ -133,6 +136,8 @@ fn known_adept_paths() -> Vec<PathBuf> {
     }
 }
 
+/// The tool's location: the openFPGALoader executable, or for Adept the runtime library
+/// (used directly; see [`crate::adept`]) or, failing that, `djtgcfg`.
 pub fn find_tool(kind: ToolKind, opts: &ProgramOptions) -> Option<PathBuf> {
     match kind {
         ToolKind::OpenFpgaLoader => opts
@@ -143,10 +148,17 @@ pub fn find_tool(kind: ToolKind, opts: &ProgramOptions) -> Option<PathBuf> {
         ToolKind::Adept => opts
             .djtgcfg
             .clone()
-            .or_else(|| std::env::var_os("OPEN_NEXYS_DJTGCFG").map(PathBuf::from))
-            .or_else(|| find_in_path("djtgcfg"))
-            .or_else(|| known_adept_paths().into_iter().find(|p| p.is_file())),
+            .or_else(|| adept::Runtime::load().ok().map(|r| r.location.clone()))
+            .or_else(|| find_djtgcfg(opts)),
     }
+}
+
+fn find_djtgcfg(opts: &ProgramOptions) -> Option<PathBuf> {
+    opts.djtgcfg
+        .clone()
+        .or_else(|| std::env::var_os("OPEN_NEXYS_DJTGCFG").map(PathBuf::from))
+        .or_else(|| find_in_path("djtgcfg"))
+        .or_else(|| known_adept_paths().into_iter().find(|p| p.is_file()))
 }
 
 /// Digilent USB devices currently plugged in (Linux only; elsewhere returns empty).
@@ -317,18 +329,118 @@ pub fn program(
     cancel: &CancelToken,
     log: &mut dyn FnMut(String),
 ) -> Result<ProgramReport, ProgramError> {
+    // The Adept runtime (installed with ISE 14.7, or on its own) owns the board whenever its
+    // driver is bound to it, so prefer it when it sees a board; openFPGALoader otherwise.
+    let runtime = if opts.djtgcfg.is_none() && opts.tool != Some(ToolKind::OpenFpgaLoader) {
+        adept::Runtime::load().ok()
+    } else {
+        None
+    };
     let tool = match opts.tool {
         Some(t) => t,
+        None if runtime.as_ref().is_some_and(|r| !r.devices().is_empty()) => ToolKind::Adept,
         None if find_tool(ToolKind::OpenFpgaLoader, opts).is_some() => ToolKind::OpenFpgaLoader,
-        None if find_tool(ToolKind::Adept, opts).is_some() => ToolKind::Adept,
+        None if runtime.is_some() || find_djtgcfg(opts).is_some() => ToolKind::Adept,
         None => return Err(ProgramError::NoTool),
     };
-    let exe = find_tool(tool, opts).ok_or(ProgramError::RequestedToolMissing(tool))?;
     let file = prepare_bitstream(bit, target, log)?;
     match tool {
-        ToolKind::OpenFpgaLoader => program_ofl(&exe, &file, target, opts, cancel, log),
-        ToolKind::Adept => program_adept(&exe, &file, target, opts, cancel, log),
+        ToolKind::OpenFpgaLoader => {
+            let exe = find_tool(tool, opts).ok_or(ProgramError::RequestedToolMissing(tool))?;
+            program_ofl(&exe, &file, target, opts, cancel, log)
+        }
+        ToolKind::Adept => match runtime {
+            Some(rt) => program_runtime(&rt, &file, target, opts, cancel, log),
+            None => {
+                let exe = find_djtgcfg(opts).ok_or(ProgramError::RequestedToolMissing(tool))?;
+                program_adept(&exe, &file, target, opts, cancel, log)
+            }
+        },
     }
+}
+
+/// Program through the Adept runtime library directly (no `djtgcfg` needed).
+fn program_runtime(
+    rt: &adept::Runtime,
+    file: &Path,
+    target: Target,
+    opts: &ProgramOptions,
+    cancel: &CancelToken,
+    log: &mut dyn FnMut(String),
+) -> Result<ProgramReport, ProgramError> {
+    let tool = ToolKind::Adept;
+    log(format!("Using the Digilent Adept runtime ({})", rt.location.display()));
+    let devices = rt.devices();
+    let device = match &opts.adept_device {
+        Some(d) => d.clone(),
+        None => devices
+            .iter()
+            .map(|(name, _)| name)
+            .find(|n| n.to_ascii_lowercase().contains("nexys2"))
+            .or(devices.first().map(|(n, _)| n))
+            .cloned()
+            .ok_or_else(|| {
+                let hint = if !usb_digilent_pids().is_empty() {
+                    " A Digilent USB device is connected but the Adept runtime cannot see it: it is probably bound to another driver (e.g. WinUSB from Zadig). Use --tool openfpgaloader, or reinstall the Digilent driver."
+                } else {
+                    " Is the board plugged in and switched on?"
+                };
+                ProgramError::NoBoard(format!("the Adept runtime sees no Digilent device.{hint}"))
+            })?,
+    };
+    let fail = |e: String| {
+        if e == adept::CANCELLED {
+            ProgramError::Cancelled
+        } else {
+            ProgramError::Failed { code: None, last: e }
+        }
+    };
+    let cable = rt.open_jtag(&device).map_err(|e| ProgramError::NoBoard(format!("{device}: {e}")))?;
+    let mut chain =
+        adept::Chain::detect(cable).map_err(|e| ProgramError::NoBoard(format!("{device}: {e}")))?;
+    let list: Vec<ChainDevice> = chain
+        .devices
+        .iter()
+        .enumerate()
+        .map(|(index, d)| ChainDevice { index, idcode: Some(d.idcode), name: d.name.to_string() })
+        .collect();
+    log(format!("{device}: JTAG chain {}", describe(&list)));
+    let dev = pick(&list, target)?;
+    let data = std::fs::read(file).map_err(|e| ProgramError::File(format!("{}: {e}", file.display())))?;
+    let (part, payload) = open_nexys_fabric::bit_payload(&data)
+        .map_err(|e| ProgramError::File(format!("{}: {e}", file.display())))?;
+    if target == Target::Fpga || list.iter().any(|d| d.is_fpga()) {
+        let fpga = list.iter().find(|d| d.is_fpga()).map(|d| d.name.as_str()).unwrap_or("");
+        let part = part.to_ascii_lowercase();
+        let bare = |s: &str| s.trim_start_matches("xc").to_string();
+        if !part.is_empty() && !fpga.is_empty() && !bare(&part).starts_with(&bare(fpga)) {
+            return Err(ProgramError::File(format!(
+                "{} is for {part}, but the board has a {fpga}; build for the right board (--board)",
+                file.display()
+            )));
+        }
+    }
+    log(format!("Programming {} (chain position {}) with {}", dev.name, dev.index, file.display()));
+    match target {
+        Target::Fpga => adept::load_fpga(&mut chain, dev.index, payload, cancel, log).map_err(fail)?,
+        Target::Flash => adept::program_flash(&mut chain, dev.index, payload, cancel, log).map_err(fail)?,
+    }
+    match target {
+        Target::Fpga => log("FPGA configured (DONE is high)".into()),
+        Target::Flash => {
+            log("Platform Flash written and verified".into());
+            if let Some(fpga) = list.iter().find(|d| d.is_fpga()) {
+                let booted = adept::wait_fpga_done(&mut chain, fpga.index, std::time::Duration::from_secs(3))
+                    .unwrap_or(false);
+                log(if booted {
+                    "The FPGA booted from the Platform Flash".into()
+                } else {
+                    "The FPGA did not boot from the Platform Flash yet: set the MODE jumper to ROM, then press PROG or power-cycle the board".into()
+                });
+            }
+        }
+    }
+    Ok(ProgramReport { tool, device: dev, file: file.to_path_buf() })
 }
 
 fn program_ofl(
@@ -385,7 +497,7 @@ fn program_ofl(
         let hint = if cfg!(target_os = "linux") {
             " Is the board plugged in and switched on? On Linux the USB device also needs permissions (see docs/PROGRAMMING.md for the udev rule)."
         } else if cfg!(windows) && !usb_digilent_pids().is_empty() {
-            " The board is connected, but openFPGALoader cannot open it: it is probably bound to Digilent's Adept driver (ISE installs it), not WinUSB. Install the Digilent Adept 2 Utilities so Open Nexys can use djtgcfg, or switch the device to WinUSB with Zadig (see docs/PROGRAMMING.md)."
+            " The board is connected, but openFPGALoader cannot open it: it is probably bound to Digilent's Adept driver (ISE installs it), not WinUSB. Use --tool adept (the Digilent runtime that ISE installs), or switch the device to WinUSB with Zadig (see docs/PROGRAMMING.md)."
         } else {
             " Is the board plugged in and switched on?"
         };
@@ -469,7 +581,7 @@ mod tests {
     #[test]
     fn requested_tool_missing_names_it() {
         let msg = ProgramError::RequestedToolMissing(ToolKind::Adept).to_string();
-        assert!(msg.starts_with("djtgcfg (Digilent Adept 2 Utilities) not found."), "{msg}");
+        assert!(msg.starts_with("Digilent Adept runtime (djtg) not found."), "{msg}");
         assert!(!msg.contains("openFPGALoader"), "{msg}");
     }
 

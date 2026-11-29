@@ -5,6 +5,7 @@
 //! checks before handing the design to a toolchain, and drives a pluggable
 //! [`backend::Backend`] that turns the design into a `.bit` file.
 
+pub mod adept;
 pub mod backend;
 pub mod check;
 pub mod device;

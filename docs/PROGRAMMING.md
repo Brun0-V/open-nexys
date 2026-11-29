@@ -27,7 +27,25 @@ power-cycle the board or press its PROG button.
 
 ## Tools
 
-Open Nexys drives one of these (it tries openFPGALoader first):
+Open Nexys programs the board through one of these. With no `--tool`, it uses the Digilent
+Adept runtime when that sees a board, and openFPGALoader otherwise.
+
+### Digilent Adept runtime (built in, recommended on Windows)
+
+Open Nexys talks to Digilent's runtime libraries (`dmgr` / `djtg`) itself, with its own
+JTAG code for the FPGA and the Platform Flash (erase, write, read-back verify, reboot). No
+`djtgcfg` or other Adept program is needed, only the runtime, which comes with:
+
+* the **ISE 14.7 installer** (it installs the runtime and the board's USB driver), or
+* Digilent's free [Adept 2 Runtime](https://digilent.com/reference/software/adept/start)
+  (Windows and Linux), for setups without ISE, e.g. the open flow.
+
+So after installing either, `open-nexys program` and `open-nexys program --flash` work.
+A full XC3S500E load takes about 2 s; writing and verifying the flash about 20 s. After
+writing the flash, Open Nexys asks the FPGA whether it booted from it and says so.
+
+If the runtime can't be loaded but the Adept Utilities' `djtgcfg` is installed, that is
+used instead (`OPEN_NEXYS_DJTGCFG` points to it).
 
 ### openFPGALoader (open source)
 
@@ -39,28 +57,22 @@ own USB programmer. Open Nexys looks for a Digilent device (USB vendor `1443`) a
 product ID, or tries the known IDs in turn. To force one, use `--pid 0x0005`. An external JTAG
 cable on the board's JTAG header also works, e.g. `--cable digilent_hs2`.
 
-### Digilent Adept
-
-Install [Adept 2 and the Adept Utilities](https://digilent.com/reference/software/adept/start)
-(Windows and Linux). Open Nexys runs `djtgcfg` from `PATH` or its default install folder.
-It programs the Platform Flash from an `.mcs` image, which Open Nexys generates.
-
-Force a tool with `--tool openfpgaloader` or `--tool adept`, or point to it with the
-`OPEN_NEXYS_OPENFPGALOADER` / `OPEN_NEXYS_DJTGCFG` environment variables.
+Force a tool with `--tool adept` or `--tool openfpgaloader`, or point to openFPGALoader with
+the `OPEN_NEXYS_OPENFPGALOADER` environment variable.
 
 ## Windows: USB drivers
 
-On Windows only one driver can own the board's USB port, and the two tools need different ones:
+On Windows only one driver can own the board's USB port:
 
 | Driver | Who installs it | Works with |
 |---|---|---|
-| Digilent Adept (`dmodusb`) | the Adept Runtime, and the **ISE 14.7 installer** (cable drivers) | Adept (`djtgcfg`), iMPACT |
+| Digilent Adept (`dmodusb`) | the **ISE 14.7 installer**, the Adept 2 Runtime | Open Nexys (built in), Adept, iMPACT |
 | WinUSB | [Zadig](https://zadig.akeo.ie/): pick "Digilent Onboard USB" (`1443:0005`), choose WinUSB | openFPGALoader |
 
-After installing ISE, the board usually already has the Adept driver. Then install the
-**Adept 2 Utilities** (which provide `djtgcfg`) from Digilent's Adept page, and `open-nexys program` uses them.
-If openFPGALoader reports `failed to open Digilent Adept USB device` while the board is plugged in,
-it's this driver mismatch.
+Keep the Digilent driver: Open Nexys uses it directly. Only switch to WinUSB if you want
+openFPGALoader specifically; then the Adept runtime no longer sees the board. If
+openFPGALoader reports `failed to open Digilent Adept USB device` while the board is plugged
+in, it's this driver mismatch; `--tool adept` (or no `--tool`) works.
 
 ## Linux: USB permissions
 

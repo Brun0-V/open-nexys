@@ -60,6 +60,12 @@ The path can be the `Xilinx` folder, the version folder (`14.7`), `ISE_DS`, `ISE
 or even `ISE_DS/ISE/bin/lin64`. Open Nexys finds the tools from any of them and sets up the
 environment that `settings64.sh` / `settings64.bat` would.
 
+On Windows, the ISE installer also installs Digilent's USB driver and Adept runtime for the
+board (keep "Install Cable Drivers" ticked). Open Nexys programs through that runtime
+directly, so `open-nexys program` and `open-nexys program --flash` work straight after
+installing ISE; `doctor` lists it as `programmer Digilent Adept`. See
+[PROGRAMMING.md](PROGRAMMING.md).
+
 ## Troubleshooting
 
 * **Windows: the build sits at "Synthesize (XST)" and nothing happens; even `xst -help`

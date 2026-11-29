@@ -125,7 +125,7 @@ struct ProgramArgs {
     /// Write the Platform Flash, so the design loads at every power-up
     #[arg(long)]
     flash: bool,
-    /// Programming tool (default: openFPGALoader if installed, else Digilent Adept)
+    /// Programming tool (default: the Digilent Adept runtime if it sees a board, else openFPGALoader)
     #[arg(long, value_enum)]
     tool: Option<ToolArg>,
     /// openFPGALoader cable (default digilent_adept: the board's own USB port)

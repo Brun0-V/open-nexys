@@ -29,6 +29,12 @@ open-source software:
 2. `open-nexys doctor` should report the open backend as `ok`.
 3. Build with `open-nexys build --backend open`, or set `backend = "open"` in `nexys.toml`,
    or pick *Open source* in the GUI.
+4. To load the result onto the board: on **Windows** without ISE, install Digilent's free
+   [Adept 2 Runtime](https://digilent.com/reference/software/adept/start). It brings the
+   board's USB driver and the library Open Nexys programs through, so `open-nexys program`
+   (FPGA) and `open-nexys program --flash` (Platform Flash) work with nothing else. On
+   **Linux**, openFPGALoader from the OSS CAD Suite works once the udev rule is in place. See
+   [PROGRAMMING.md](PROGRAMMING.md).
 
 ## How we know it is right
 

@@ -39,7 +39,7 @@ welcome. See the [roadmap](docs/ROADMAP.md).
    open-nexys init        # writes nexys.toml from the .vhd/.ucf files it finds
    open-nexys build
    ```
-3. Load it onto the board over USB (with openFPGALoader or Digilent Adept installed):
+3. Load it onto the board over USB (works right after installing ISE, or with the Digilent Adept Runtime or openFPGALoader):
    ```
    open-nexys program            # into the FPGA
    open-nexys program --flash    # into the Platform Flash, so it loads at power-up
