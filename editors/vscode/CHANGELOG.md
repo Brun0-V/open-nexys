@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+Released together with `open-nexys` 0.4.0 (Windows fixes for ISE builds, the open flow without
+Yosys' ghdl plugin, input-only pin checks, testbenches left out of ISE synthesis). No changes to
+the extension itself.
+
 ## 0.3.0
 
 First release.
