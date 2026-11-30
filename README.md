@@ -1,6 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
-# Open Nexys
+# <img src="assets/icon.svg" width="64" height="64" alt=""> <span style="padding-left: 12px;">Open Nexys</span>
 
 **Build and program FPGA designs for the Digilent Nexys 2 board on Windows 10/11 and Linux.**
 
