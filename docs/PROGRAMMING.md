@@ -1,85 +1,104 @@
-# Programming the board
+# Programming the Nexys 2
 
-"Programming" means loading your `.bit` file onto the Nexys 2 over its USB cable. The
-board's USB port is also its programmer, so you need nothing but the cable.
+Programming the board means loading a `.bit` file onto the Nexys 2 through its USB cable. The board's USB port also serves as its programmer, so no additional hardware is required.
 
-## Two ways to load a design
+## Two ways to program the FPGA
+
+Open Nexys provides two programming modes:
 
 | | **Program FPGA** | **Write to flash** |
 |---|---|---|
-| Window app | ⚡ *Program FPGA* | *Write to flash* |
+| Graphical interface | ⚡ *Program FPGA* | *Write to flash* |
 | Command line | `open-nexys program` | `open-nexys program --flash` |
 | VS Code | *Open Nexys: Program FPGA* (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>) | *Open Nexys: Write to Platform Flash* |
-| Takes | about 2 seconds | about 20 seconds |
-| After power-off | **lost** | **kept**: the board loads it every time it's switched on |
-| Use it for | trying out a design | finishing a design |
+| Typical time | About 2 seconds | About 20 seconds |
+| After power-off | **Lost** | **Retained**: the board loads the design at startup. |
+| Best for | Testing and development | Keeping a finished design on the board |
 
-To start from the flash, the board's **MODE jumper** must be
-on **ROM**. Open Nexys checks whether the board started from the flash and tells you if
-the jumper needs moving.
+To load a design from flash, the board's **MODE jumper must be set to ROM**. Open Nexys checks whether the board started from flash and reports if the jumper needs to be moved.
 
-`open-nexys program` uses the project's bitstream. To load any other file:
-`open-nexys program design.bit`.
+> [!IMPORTANT]
+> Programming the FPGA directly is temporary. To retain the design across power cycles, use **Write to flash** and set the MODE jumper to **ROM**.
 
-You don't need to prepare the `.bit` file differently for the flash: Open Nexys adjusts
-it automatically.
+By default, `open-nexys program` uses the bitstream specified by the project. To program a different file, pass its path directly:
 
-## What you need installed
+```sh
+open-nexys program design.bit
+```
+
+You do not need to prepare a separate `.bit` file for flash programming. Open Nexys adjusts the bitstream automatically.
+
+## Programming requirements
 
 ### Windows
 
-Programming works right after **installing ISE**, because the ISE installer also installs
-Digilent's USB driver.
+Programming works immediately after installing **Xilinx ISE**, because its installer also installs Digilent's USB driver.
 
-Using the open-source tools without ISE? Install Digilent's free
-[**Adept 2 Runtime**](https://digilent.com/reference/software/adept/start) instead (the
-*Runtime*, not the *Utilities*). It installs the same driver.
+If you're using the open-source toolchain without ISE, install Digilent's free [**Adept 2 Runtime**](https://digilent.com/reference/software/adept/start) instead. Make sure to download the *Runtime*, not the *Utilities*. It provides the same USB driver.
 
-Check with `open-nexys doctor`: it should list `[ok] programmer Digilent Adept`.
+To verify that the programmer is available, run:
+
+```sh
+open-nexys doctor
+```
+
+The output should include:
+
+```text
+[ok] programmer Digilent Adept
+```
 
 ### Linux
 
-Install either of:
+Install either of the following:
 
-- Digilent's [**Adept 2 Runtime**](https://digilent.com/reference/software/adept/start)
-  (`.deb` and `.rpm` packages), or
-- **openFPGALoader**, from your distribution's packages or the
-  [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build).
+- Digilent's [**Adept 2 Runtime**](https://digilent.com/reference/software/adept/start), available as `.deb` and `.rpm` packages.
+- **openFPGALoader**, available through your distribution's package manager or the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build).
 
-Then allow normal users to open the board. Create the file
-`/etc/udev/rules.d/52-digilent.rules` containing:
+You must also allow regular users to access the board over USB.
 
-```
+Create `/etc/udev/rules.d/52-digilent.rules` with the following contents:
+
+```udev
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1443", MODE="0666"
 ```
 
-and run:
+Reload the udev rules:
 
-```
+```sh
 sudo udevadm control --reload-rules
 ```
 
-Unplug the board and plug it back in.
+Finally, unplug the board and reconnect it so the new permissions take effect.
 
-## When it doesn't work
+## Troubleshooting
 
-| Message | What to do |
+| Message or symptom | What to check |
 |---|---|
-| `board not found` / `sees no Digilent device` | Is the USB cable plugged in and the power switch on? Try another cable or port. |
-| `… is for xc3s500e, but the board has a xc3s1200e` | The design was built for the other board. Pick the right board (window app) or use `--board 1200k` / `--board 500k`, then build again. |
-| Windows: `openFPGALoader … failed to open Digilent Adept USB device` | openFPGALoader can't use Digilent's driver. Leave out `--tool openfpgaloader`, and Open Nexys uses the Digilent driver directly. |
-| Linux: permission errors | The udev rule above is missing, or the board wasn't replugged after adding it. |
-| Flash written, but the design doesn't start | Move the MODE jumper to ROM and press the PROG button (or switch the board off and on). |
+| `board not found` / `sees no Digilent device` | Check that the USB cable is connected and the board is powered on. Try another cable or USB port. |
+| `… is for xc3s500e, but the board has a xc3s1200e` | The bitstream was built for a different FPGA. Select the correct board in the graphical interface, or use `--board 1200k` / `--board 500k`, then rebuild. |
+| Windows: `openFPGALoader … failed to open Digilent Adept USB device` | openFPGALoader cannot access Digilent's driver. Remove `--tool openfpgaloader` and let Open Nexys use the Digilent driver directly. |
+| Linux: permission errors | Check that the udev rule above is installed and that you reconnected the board after adding it. |
+| Flash was written, but the design does not start | Set the MODE jumper to ROM and press the PROG button, or switch the board off and on again. |
 
-## Options
+## Command-line options
 
-| Option | Meaning |
+The programming commands support the following options:
+
+| Option | Description |
 |---|---|
-| `--tool adept` / `--tool openfpgaloader` | choose the programming tool (normally picked automatically) |
-| `--device NAME` | which board, if several Digilent boards are plugged in |
-| `--cable NAME` | an external JTAG cable for openFPGALoader, e.g. `digilent_hs2` |
+| `--tool adept` / `--tool openfpgaloader` | Select the programming tool. Open Nexys normally chooses one automatically. |
+| `--device NAME` | Select a specific board when multiple Digilent devices are connected. |
+| `--cable NAME` | Select an external JTAG cable for openFPGALoader, e.g. `digilent_hs2`. |
 
 ## Flash image files (`.mcs`)
 
-Other tools (Digilent Adept, ISE's iMPACT) program the flash from a `.mcs` file. Make one
-with `open-nexys mcs design.bit`, or *Save .mcs…* in the window app.
+Other programming tools, including Digilent Adept and ISE iMPACT, can program the flash using an `.mcs` file.
+
+Generate one from a bitstream with:
+
+```sh
+open-nexys mcs design.bit
+```
+
+In the graphical interface, use *Save .mcs…* instead.
