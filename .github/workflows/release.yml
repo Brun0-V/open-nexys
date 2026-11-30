@@ -168,6 +168,8 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      # The tool bundles are build inputs, not release files.
+      - run: rm -f artifacts/tools-*
       - uses: actions/checkout@v4
         with:
           path: src
