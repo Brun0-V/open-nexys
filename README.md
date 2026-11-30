@@ -11,14 +11,16 @@ each a single native program with nothing else to install.
 | | Status |
 |---|---|
 | Project files, CLI, GUI | ✅ |
-| Pre-build checks (top entity, UCF syntax, nets vs. ports, FG320 pins, duplicate pins) | ✅ |
+| Pre-build checks (top entity, UCF syntax, nets vs. ports, FG320 pins, duplicate pins) for VHDL and Verilog | ✅ |
 | Bitstreams with the **ISE 14.7 WebPACK** backend | ✅ needs ISE installed ([guide](docs/INSTALL_ISE.md)) |
-| Bitstreams with the **fully open-source** backend (GHDL + Yosys → own place & route → own bitstream writer) | 🧪 experimental, no ISE needed ([details](docs/OPEN_FLOW.md)) |
+| Bitstreams with the **fully open-source** backend (GHDL + Yosys → own place & route → own bitstream writer) | 🧪 experimental, no ISE needed; works on a real Nexys 2 500K ([details](docs/OPEN_FLOW.md)) |
 
 The open backend has no timing analysis yet and handles plain logic (LUTs and flip-flops),
 not block RAM, carry chains or DCMs. Every bitstream it writes is re-simulated against the
-design before it is saved. It **still needs a test on real hardware**, so reports are very
-welcome. See the [roadmap](docs/ROADMAP.md).
+design before it is saved. Its bitstreams have been loaded into a real Nexys 2 500K and
+checked pin by pin over JTAG (switches and LEDs, counters, a multiplexed 7-segment display,
+an LFSR, a ROM). Reports from other designs and from the 1200K board are welcome. See the
+[roadmap](docs/ROADMAP.md).
 
 ## Quick start
 

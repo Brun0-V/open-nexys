@@ -65,15 +65,29 @@ ISE output and against itself:
 * **Tests.** `cargo test -p open-nexys-fabric` runs the flow on committed netlists and
   re-parses the result with Project Combine's strict parser.
 
-**Still needed:** a test on real hardware. Please report what happens when you load an
-open-flow bitstream on your board.
+* **Real hardware.** Open-flow bitstreams were loaded with `open-nexys program` into a real
+  Nexys 2 500K. They were checked by reading the FPGA's pins over JTAG boundary scan
+  (SAMPLE), not by eye. All of them behaved correctly, and each took 2-4 s to build:
+
+  | Design | Result |
+  |---|---|
+  | 8 switches → inverted LEDs, anodes off | LEDs 0xFF, anodes high |
+  | 32-bit counter blinky (no carry chains) | counts at the right rate |
+  | 4-digit multiplexed 7-segment "3E5A" with decimal point | every digit, segment and DP correct across 60 samples |
+  | 16-bit LFSR stepping every 2^22 cycles | 20/20 state transitions correct |
+  | 256x8 ROM from a `.coe` (`open-nexys ip mem`), summed in hardware | checksum as expected |
+
+  Designs past the limits below stop with a clear message, e.g. a 1Kx8 RAM ("needs 8444
+  slices") or a DCM (reported by `open-nexys check`).
+
+**Still welcome:** reports from other designs and from the Nexys 2 1200K.
 
 ## Current limits
 
 | Area | Status |
 |---|---|
 | Logic | LUT1–LUT4 and flip-flops (sync/async set/reset, clock enable). Yosys runs with `-nocarry -nowidelut -nobram -nolutram -nosrl -nodsp`, so adders become LUT ripple logic and memories become flip-flops. |
-| Clocks | One or more clocks, each entering on a global clock pin (B8 is the 50 MHz oscillator) through a BUFG. No DCMs, no logic-generated clocks. |
+| Clocks | One or more clocks, each entering on a global clock pin (B8 is the 50 MHz oscillator) through a BUFG. No DCMs (`open-nexys check` reports them; build those designs with ISE), no logic-generated clocks. |
 | IO | LVCMOS25 settings, 12 mA, slow slew (ISE's defaults). `PULLUP` / `PULLDOWN` / `KEEPER` from the UCF are honoured; `IOSTANDARD`, `DRIVE` and `SLEW` are not yet. Inputs and outputs only (no tristate/inout). |
 | Timing | **No timing analysis.** Fine for slow logic (LEDs, buttons, UART, PS/2, LCD); designs that push the 50 MHz clock should still use ISE. |
 | Device | XC3S500E-FG320 (Nexys 2 500K). The 1200K should only need its IDCODE (already in the table) and testing. |

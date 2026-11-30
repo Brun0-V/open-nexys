@@ -24,7 +24,7 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] Platform Flash images (`.mcs`, written natively, no `promgen`) and `program --flash`
 - [x] IP cores: DCM clock generator and block RAM/ROM with init files (`open-nexys ip`, see [IP_CORES.md](IP_CORES.md))
 - [x] VS Code extension (`editors/vscode`): commands, Problems-panel diagnostics, tasks, UCF highlighting, IP wizards
-- [ ] Program-and-verify on real hardware (waiting for a board on the build machine)
+- [x] Program-and-verify on real hardware (Nexys 2 500K, checked over JTAG boundary scan)
 - [ ] Optional ISE auto-install helper
 
 ## Stage B: fully open flow
@@ -42,7 +42,7 @@ bitstream database for the Spartan-3E family, under 0BSD/Apache-2.0. Open Nexys 
 - [x] B3: bitstream writer, byte-identical to BitGen when re-encoding ISE output
 - [x] B4: packer, simulated-annealing placer, negotiated-congestion router
 - [x] Self-check: re-simulate every generated bitstream against its netlist
-- [ ] **Hardware test on a real Nexys 2** ← next
+- [x] Hardware test on a real Nexys 2 500K (see OPEN_FLOW.md)
 - [ ] Carry chains (MUXCY/XORCY) for fast adders and counters
 - [ ] Block RAM, multipliers, LUT RAM / SRL16
 - [ ] IOSTANDARD / DRIVE / SLEW from the UCF, tristate and bidirectional pins

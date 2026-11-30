@@ -25,6 +25,8 @@ export interface LogEvent {
   event: "log";
   level: Severity;
   line: string;
+  /** Shown to the user even in quiet output, e.g. a hung ISE tool being restarted. */
+  notice?: boolean;
 }
 
 export interface ResultEvent {
@@ -45,6 +47,7 @@ export interface ResultEvent {
   tool?: string;
   file?: string;
   target?: string;
+  booted?: boolean | null;
 }
 
 export interface ToolchainEvent {

@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{
-    Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest, BuildSummary, LineKind,
-    ToolchainStatus,
+    Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest, BuildSummary, LineJoiner,
+    LineKind, ToolchainStatus,
 };
 use crate::runner::{run_streaming_watched, RunError};
 use crate::util::{exe_name, slash_path};
@@ -18,13 +18,50 @@ use crate::vhdl::is_vhdl;
 
 const TOOLS: [&str; 6] = ["xst", "ngdbuild", "map", "par", "trce", "bitgen"];
 
-/// Every ISE tool prints a banner as soon as it starts; silence this long means it hung.
-const STARTUP_SILENCE: std::time::Duration = std::time::Duration::from_secs(15);
+/// Every ISE tool prints a banner as soon as it starts (about a second after launch on a
+/// healthy start); silence this long means it hung. The first attempts use a short limit so
+/// that a hang costs little; later ones wait longer in case the machine is just slow.
+fn startup_silence(attempt: u32) -> std::time::Duration {
+    std::time::Duration::from_secs(if attempt <= 5 { 4 } else { 15 })
+}
 
-/// How often a tool that hangs while starting is retried. On recent Windows builds the
-/// SmartHeap allocator linked into map, par and trce sometimes spins forever in its start-up
-/// heap walk (one start in four to one in two here); a fresh process usually gets through.
+/// How often a tool that hangs while starting is retried. On recent Windows builds every
+/// ISE 14.7 tool (xst, ngdbuild, map, par, trce, bitgen) sometimes spins forever in the
+/// SmartHeap allocator's start-up heap walk (one start in four to one in two on some
+/// machines); a fresh process usually gets through.
 const STARTUP_ATTEMPTS: u32 = 10;
+
+/// What ISE prints when the Visual C++ 2008 runtime is missing (once per tool). The tools
+/// work without it, so the banner is replaced by a single note.
+fn is_vcredist_banner(line: &str) -> bool {
+    let l = line.to_ascii_lowercase();
+    l.contains("vc++ 2008") || l.contains("vcredist") || l.contains("redistributable")
+}
+
+/// What the Microsoft C runtime prints when ISE 14.7's bitgen (and sometimes other tools)
+/// crashes while exiting. The tool's work is already done by then.
+fn is_exit_crash(line: &str) -> bool {
+    line.contains("requested the Runtime to terminate it in an unusual way")
+        || line.contains("contact the application's support team for more information")
+}
+
+/// Why ISE cannot use `path`, when it has non-ASCII characters and no ASCII (8.3) form.
+pub(crate) fn non_ascii_path_problem(path: &Path) -> Option<String> {
+    if crate::util::ascii_path(path).is_some() {
+        return None;
+    }
+    Some(format!(
+        "ISE 14.7 cannot open files whose path has non-ASCII characters (accents, ñ, ...): {}. {}Move the project to a folder with a plain ASCII name, or build with the open backend (--backend open).",
+        path.display(),
+        if cfg!(windows) { "Windows has no 8.3 short name for it either (8.3 names are turned off on this drive). " } else { "" }
+    ))
+}
+
+/// Paths in a form ISE can open; see [`crate::util::ascii_path`].
+fn ise_path(path: &Path) -> Result<PathBuf, BuildError> {
+    crate::util::ascii_path(path)
+        .ok_or_else(|| BuildError::NotImplemented(non_ascii_path_problem(path).unwrap_or_default()))
+}
 
 const LICENSE_HELP: &str = "No ISE license file found. XST runs without one, but map stops with `ERROR:Security:9c`. Get the free ISE WebPACK license from AMD's licensing site (https://www.xilinx.com/getlicense) and save Xilinx.lic in C:\\.Xilinx (Windows) or ~/.Xilinx (Linux), or point XILINXD_LICENSE_FILE at it. See docs/INSTALL_ISE.md, License.";
 
@@ -495,6 +532,8 @@ pub(crate) fn hint_for(errors: &[String]) -> Option<String> {
             "An instantiated component has no matching entity. Make sure every .vhd file is in the project."
                 .into(),
         )
+    } else if has("HDLParsers:3264") || has("Can't read file") {
+        Some("XST could not open a source file. Check that it still exists; ISE 14.7 also cannot open paths with non-ASCII characters (accents, ñ, ...), so move the project to a folder with a plain ASCII name if that is the case.".into())
     } else if has("HDLCompiler") || has("HDLParsers") || has("Xst:") {
         Some("The VHDL did not compile; the first ERROR line above names the file and line.".into())
     } else if has("Pack:1107") {
@@ -621,6 +660,9 @@ impl Backend for IseBackend {
         let work = project.work_dir().join("ise");
         fs::create_dir_all(work.join("xst").join("projnav.tmp"))
             .map_err(|e| BuildError::io(format!("creating {}", work.display()), e))?;
+        // XST cannot open non-ASCII paths; hand ISE their 8.3 short names instead.
+        let work = ise_path(&work)?;
+        let ucf = ise_path(&ucf)?;
 
         let write = |name: String, body: String| {
             fs::write(work.join(&name), body).map_err(|e| BuildError::io(format!("writing {name}"), e))
@@ -630,8 +672,12 @@ impl Backend for IseBackend {
         let sim_only = crate::vhdl::scan_files(&project.sources)
             .map(|s| s.simulation_only_files(top))
             .unwrap_or_default();
-        let synth_sources: Vec<PathBuf> =
-            project.sources.iter().filter(|s| !sim_only.contains(s)).cloned().collect();
+        let synth_sources: Vec<PathBuf> = project
+            .sources
+            .iter()
+            .filter(|s| !sim_only.contains(s))
+            .map(|s| ise_path(s))
+            .collect::<Result<_, _>>()?;
         write(format!("{top}.prj"), prj_file(&synth_sources))?;
         write(format!("{top}.xst"), xst_script(top, &project.device.xst_part()))?;
         write(format!("{top}.ut"), bitgen_options(project.build.startup_clk.bitgen_value()))?;
@@ -649,14 +695,29 @@ impl Backend for IseBackend {
         let steps = flow_steps(req, &ucf);
         let total = steps.len();
         let mut warnings = 0usize;
+        let mut vcredist_noted = false;
         for (index, step) in steps.into_iter().enumerate() {
             events(BuildEvent::StageStarted { name: step.name, index, total });
             let mut errors = Vec::new();
+            let mut exit_crash = Vec::new();
             let mut attempt = 1;
             let result = loop {
                 let mut cmd = ise.command(step.tool);
                 cmd.args(&step.args).current_dir(&work);
-                let result = run_streaming_watched(cmd, &req.cancel, Some(STARTUP_SILENCE), &mut |line| {
+                exit_crash.clear();
+                let mut joiner = LineJoiner::default();
+                let mut emit = |line: String| {
+                    if is_vcredist_banner(&line) {
+                        if !vcredist_noted {
+                            vcredist_noted = true;
+                            events(BuildEvent::Info("ISE reports that the Visual C++ 2008 runtime is not installed. This is harmless: the tools work without it (install vcredist_x64.exe from ISE's common\\bin\\nt64 folder to silence the message).".into()));
+                        }
+                        return;
+                    }
+                    if is_exit_crash(&line) {
+                        exit_crash.push(line);
+                        return;
+                    }
                     let kind = LineKind::classify(&line);
                     match kind {
                         LineKind::Error if errors.len() < 50 => errors.push(line.clone()),
@@ -664,19 +725,39 @@ impl Backend for IseBackend {
                         _ => {}
                     }
                     events(BuildEvent::Output { line, kind });
-                });
+                };
+                let result =
+                    run_streaming_watched(cmd, &req.cancel, Some(startup_silence(attempt)), &mut |line| {
+                        joiner.push(line, &mut emit)
+                    });
+                joiner.finish(&mut emit);
                 // A hang while starting is usually SmartHeap's start-up race (see
                 // STARTUP_ATTEMPTS) and goes away on the next try. P9NP hangs every time.
-                if matches!(result, Err(RunError::Silent { .. })) && !p9np && attempt < STARTUP_ATTEMPTS {
-                    attempt += 1;
-                    events(BuildEvent::Info(format!(
-                        "{} hung while starting (an intermittent ISE 14.7 problem on recent Windows); retrying ({attempt}/{STARTUP_ATTEMPTS})",
-                        step.tool
-                    )));
-                    continue;
+                if let Err(RunError::Silent { seconds, .. }) = &result {
+                    if !p9np && attempt < STARTUP_ATTEMPTS {
+                        attempt += 1;
+                        events(BuildEvent::Notice(format!(
+                            "{} hung while starting (no output for {seconds} s; an intermittent ISE 14.7 problem on recent Windows); restarting it ({attempt}/{STARTUP_ATTEMPTS})",
+                            step.tool
+                        )));
+                        continue;
+                    }
                 }
                 break result;
             };
+            let succeeded = matches!(&result, Ok(s) if s.success());
+            if !exit_crash.is_empty() {
+                if succeeded {
+                    events(BuildEvent::Info(format!(
+                        "{} printed \"This application has requested the Runtime to terminate it in an unusual way\" while exiting: a known, harmless ISE 14.7 crash at exit. It finished its work first (exit code 0).",
+                        step.tool
+                    )));
+                } else {
+                    for line in exit_crash.drain(..) {
+                        events(BuildEvent::Output { line, kind: LineKind::Normal });
+                    }
+                }
+            }
             let status = match result {
                 Ok(status) => status,
                 Err(RunError::Cancelled) => return Err(BuildError::Cancelled),

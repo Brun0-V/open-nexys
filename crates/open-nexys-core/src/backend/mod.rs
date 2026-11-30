@@ -105,10 +105,60 @@ impl LineKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuildEvent {
-    StageStarted { name: &'static str, index: usize, total: usize },
-    Output { line: String, kind: LineKind },
-    StageFinished { name: &'static str, ok: bool },
+    StageStarted {
+        name: &'static str,
+        index: usize,
+        total: usize,
+    },
+    Output {
+        line: String,
+        kind: LineKind,
+    },
+    StageFinished {
+        name: &'static str,
+        ok: bool,
+    },
     Info(String),
+    /// Something the user should see even in quiet mode, such as a tool being restarted
+    /// after it hung.
+    Notice(String),
+}
+
+/// Joins messages that a tool wraps over several lines back into one line.
+///
+/// ISE breaks long `ERROR:`/`WARNING:` messages and indents the continuation lines by three
+/// spaces. Keeping only the first line cuts the message mid-sentence in summaries, `--json`
+/// output and editor problem lists, so the continuation lines are appended to it.
+#[derive(Debug, Default)]
+pub(crate) struct LineJoiner {
+    pending: Option<String>,
+}
+
+impl LineJoiner {
+    pub(crate) fn push(&mut self, line: String, out: &mut dyn FnMut(String)) {
+        if let Some(pending) = &mut self.pending {
+            if line.starts_with("   ") && !line.trim().is_empty() {
+                pending.push(' ');
+                pending.push_str(line.trim());
+                return;
+            }
+            if let Some(p) = self.pending.take() {
+                out(p);
+            }
+        }
+        let t = line.trim_start();
+        if t.starts_with("ERROR:") || t.starts_with("WARNING:") {
+            self.pending = Some(line);
+        } else {
+            out(line);
+        }
+    }
+
+    pub(crate) fn finish(&mut self, out: &mut dyn FnMut(String)) {
+        if let Some(p) = self.pending.take() {
+            out(p);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -187,4 +237,34 @@ pub fn check_and_build(
     };
     let backend = make_backend(project.build.backend, tools);
     backend.build(&BuildRequest { project: project.clone(), top, cancel }, events)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn joins_wrapped_ise_messages() {
+        let input = [
+            "Running map...",
+            "ERROR:MapLib:30 - LOC constraint K17:PULLDOWN on sw<3> is invalid: Ranges not",
+            "   supported for this type of site. To bypass this error set the environment",
+            "   variable 'XIL_MAP_LOCWARN'.",
+            "Mapping completed.",
+            "WARNING:Pack:249 - The following adjacent carry multiplexers",
+        ];
+        let mut out = Vec::new();
+        let mut j = LineJoiner::default();
+        for l in input {
+            j.push(l.to_string(), &mut |l| out.push(l));
+        }
+        j.finish(&mut |l| out.push(l));
+        assert_eq!(out.len(), 4, "{out:?}");
+        assert_eq!(
+            out[1],
+            "ERROR:MapLib:30 - LOC constraint K17:PULLDOWN on sw<3> is invalid: Ranges not supported for this type of site. To bypass this error set the environment variable 'XIL_MAP_LOCWARN'."
+        );
+        assert_eq!(out[2], "Mapping completed.");
+        assert!(out[3].starts_with("WARNING:Pack:249"));
+    }
 }

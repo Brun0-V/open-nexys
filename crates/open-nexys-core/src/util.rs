@@ -74,6 +74,59 @@ pub fn slash_path(path: &Path) -> String {
     s.strip_prefix("//?/").map(str::to_string).unwrap_or(s)
 }
 
+/// Whether every character of `path` is ASCII. ISE 14.7 cannot open files whose path is not.
+pub fn is_ascii_path(path: &Path) -> bool {
+    path.to_str().is_some_and(|s| s.is_ascii())
+}
+
+/// A path ISE can open: `path` itself when it is plain ASCII, otherwise (on Windows) its 8.3
+/// short form, e.g. `C:\proj\t20 ñandú dir` -> `C:\proj\T20AND~1`. Returns `None` when there
+/// is no ASCII form (8.3 names disabled on that volume, or not Windows). `path` must exist.
+pub fn ascii_path(path: &Path) -> Option<PathBuf> {
+    if is_ascii_path(path) {
+        return Some(path.to_path_buf());
+    }
+    let short = short_path(path)?;
+    // Keep the file's own name when it is ASCII: ISE wants the real extension in lower case
+    // (NGDBuild rejects `MYPINS~1.UCF`) and the full name is easier to read in logs.
+    let short = match path.file_name().filter(|n| n.to_str().is_some_and(|s| s.is_ascii())) {
+        Some(name) => short.with_file_name(name),
+        None => match short.extension().and_then(|e| e.to_str()) {
+            Some(ext) => short.with_extension(ext.to_ascii_lowercase()),
+            None => short,
+        },
+    };
+    Some(short).filter(|p| is_ascii_path(p))
+}
+
+#[cfg(windows)]
+fn short_path(path: &Path) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut buf = vec![0u16; 1024];
+    loop {
+        // SAFETY: `wide` is NUL-terminated and `buf` holds `buf.len()` writable u16s.
+        let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 {
+            return None;
+        }
+        if n < buf.len() {
+            return Some(PathBuf::from(OsString::from_wide(&buf[..n])));
+        }
+        buf.resize(n + 1, 0);
+    }
+}
+
+#[cfg(not(windows))]
+fn short_path(_path: &Path) -> Option<PathBuf> {
+    None
+}
+
 /// Make `path` absolute relative to `base`, without touching the filesystem.
 pub fn absolutize(base: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {

@@ -130,19 +130,26 @@ impl DesignScan {
     }
 }
 
-/// Scan VHDL files. Files whose extension is not `.vhd`/`.vhdl` are ignored.
+/// Scan VHDL (`.vhd`/`.vhdl`) and Verilog (`.v`) files; other files are ignored. Verilog
+/// modules are reported as entities too.
 pub fn scan_files<P: AsRef<Path>>(paths: &[P]) -> std::io::Result<DesignScan> {
     let mut scan = DesignScan::default();
     for path in paths {
         let path = path.as_ref();
-        if !is_vhdl(path) {
+        let verilog = crate::verilog::is_verilog(path);
+        if !is_vhdl(path) && !verilog {
             continue;
         }
         let bytes = std::fs::read(path)?;
         let text = String::from_utf8_lossy(&bytes);
-        scan.merge(scan_source(&text, path));
+        scan.merge(if verilog { crate::verilog::scan_source(&text, path) } else { scan_source(&text, path) });
     }
     Ok(scan)
+}
+
+/// A source file the scanners understand (VHDL or Verilog).
+pub fn is_hdl(path: &Path) -> bool {
+    is_vhdl(path) || crate::verilog::is_verilog(path)
 }
 
 pub fn is_vhdl(path: &Path) -> bool {

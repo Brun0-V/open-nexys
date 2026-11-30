@@ -18,14 +18,15 @@ const YELLOW: Color32 = Color32::from_rgb(215, 165, 40);
 const GREEN: Color32 = Color32::from_rgb(70, 180, 90);
 
 fn main() -> eframe::Result<()> {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Open Nexys")
-            .with_inner_size([960.0, 760.0])
-            .with_min_inner_size([640.0, 480.0])
-            .with_drag_and_drop(true),
-        ..Default::default()
-    };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Open Nexys")
+        .with_inner_size([960.0, 760.0])
+        .with_min_inner_size([640.0, 480.0])
+        .with_drag_and_drop(true);
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon-256.png")) {
+        viewport = viewport.with_icon(icon);
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native("Open Nexys", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
 
@@ -47,6 +48,16 @@ struct Running {
     cancel: CancelToken,
     stage: Option<(&'static str, usize, usize)>,
     started: std::time::Instant,
+    /// The latest notice (e.g. a hung ISE tool being restarted), shown next to the progress.
+    notice: Option<String>,
+}
+
+/// Something that would throw away unsaved changes, waiting for the user's answer.
+#[derive(Clone)]
+enum PendingAction {
+    New,
+    Open(Option<PathBuf>),
+    Quit,
 }
 
 enum Outcome {
@@ -77,6 +88,13 @@ struct App {
     programming: Option<Programming>,
     outcome: Option<Outcome>,
     notice: Option<String>,
+    /// The project as last loaded or saved; any difference means unsaved changes.
+    saved: Project,
+    /// An action waiting for the "Save changes?" answer.
+    pending: Option<PendingAction>,
+    /// The user agreed to quit without saving; let the window close.
+    allow_close: bool,
+    window_title: String,
 }
 
 impl App {
@@ -86,6 +104,10 @@ impl App {
         let cwd = std::env::current_dir().unwrap_or_default();
         let mut app = Self {
             settings,
+            saved: Project::new(&cwd),
+            pending: None,
+            allow_close: false,
+            window_title: String::new(),
             project: Project::new(cwd),
             project_path: None,
             analysis: Analysis::default(),
@@ -121,23 +143,110 @@ impl App {
         self.outcome = None;
     }
 
+    fn is_dirty(&self) -> bool {
+        self.project != self.saved
+    }
+
+    /// Forget everything shown about the previous project: log, result and status line.
+    fn reset_view(&mut self) {
+        self.log.clear();
+        self.notice = None;
+        self.outcome = None;
+        self.changed();
+        self.probe();
+    }
+
+    fn new_project(&mut self) {
+        self.project = Project::new(std::env::current_dir().unwrap_or_default());
+        self.saved = self.project.clone();
+        self.project_path = None;
+        self.reset_view();
+    }
+
     fn open_project(&mut self, path: &Path) {
         let path = if path.is_dir() { path.join(PROJECT_FILE_NAME) } else { path.to_path_buf() };
         match Project::load(&path) {
             Ok(p) => {
+                self.saved = p.clone();
                 self.project = p;
                 self.project_path = Some(path.clone());
                 self.settings.last_project = Some(path);
-                self.log.clear();
-                self.notice = None;
-                self.changed();
-                self.probe();
+                self.reset_view();
             }
             Err(e) => self.notice = Some(e.to_string()),
         }
     }
 
-    fn save_project(&mut self, ask: bool) {
+    /// Run `action` now, or first ask whether to save unsaved changes.
+    fn request(&mut self, ctx: &egui::Context, action: PendingAction) {
+        if self.is_dirty() {
+            self.pending = Some(action);
+        } else {
+            self.perform(ctx, action);
+        }
+    }
+
+    fn perform(&mut self, ctx: &egui::Context, action: PendingAction) {
+        match action {
+            PendingAction::New => self.new_project(),
+            PendingAction::Open(Some(path)) => self.open_project(&path),
+            PendingAction::Open(None) => {
+                if let Some(p) =
+                    rfd::FileDialog::new().add_filter("Open Nexys project", &["toml"]).pick_file()
+                {
+                    self.open_project(&p);
+                }
+            }
+            PendingAction::Quit => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// The "Save changes?" dialog for [`Self::pending`].
+    fn unsaved_dialog(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.pending.clone() else { return };
+        let mut answer = None;
+        egui::Window::new("Unsaved changes")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("The project has changes that are not saved. Save them first?");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Save").clicked() {
+                        answer = Some(1);
+                    }
+                    if ui.button("Don't save").clicked() {
+                        answer = Some(2);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(0);
+                    }
+                });
+            });
+        match answer {
+            Some(1) => {
+                self.pending = None;
+                // Only go on when the project really was saved (not cancelled or failed).
+                if self.save_project(false) {
+                    self.perform(ctx, action);
+                }
+            }
+            Some(2) => {
+                self.pending = None;
+                self.perform(ctx, action);
+            }
+            Some(_) => self.pending = None,
+            None => {}
+        }
+    }
+
+    /// Save the project (asking where when `ask` or when it has no file yet). Returns whether
+    /// it was saved.
+    fn save_project(&mut self, ask: bool) -> bool {
         let path = match (&self.project_path, ask) {
             (Some(p), false) => Some(p.clone()),
             _ => rfd::FileDialog::new()
@@ -146,24 +255,28 @@ impl App {
                 .add_filter("Open Nexys project", &["toml"])
                 .save_file(),
         };
-        if let Some(path) = path {
-            match self.project.save(&path) {
-                Ok(()) => {
-                    self.notice = Some(format!("Saved {}", path.display()));
-                    self.settings.last_project = Some(path.clone());
-                    self.project_path = Some(path);
-                }
-                Err(e) => self.notice = Some(format!("Could not save: {e}")),
+        let Some(path) = path else { return false };
+        match self.project.save(&path) {
+            Ok(()) => {
+                self.notice = Some(format!("Saved {}", path.display()));
+                self.settings.last_project = Some(path.clone());
+                self.project_path = Some(path);
+                self.saved = self.project.clone();
+                true
+            }
+            Err(e) => {
+                self.notice = Some(format!("Could not save: {e}"));
+                false
             }
         }
     }
 
-    fn add_files(&mut self, files: Vec<PathBuf>) {
+    fn add_files(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
         for f in files {
             let ext = f.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
             match ext.as_deref() {
                 Some("toml") => {
-                    self.open_project(&f);
+                    self.request(ctx, PendingAction::Open(Some(f)));
                     return;
                 }
                 Some("ucf") => self.project.constraints = Some(f),
@@ -204,7 +317,8 @@ impl App {
         });
         self.log.clear();
         self.outcome = None;
-        self.running = Some(Running { rx, cancel, stage: None, started: std::time::Instant::now() });
+        self.running =
+            Some(Running { rx, cancel, stage: None, started: std::time::Instant::now(), notice: None });
     }
 
     /// The bitstream the current project builds to, if it exists.
@@ -228,10 +342,20 @@ impl App {
             let summary = result
                 .map(|r| match target {
                     program::Target::Fpga => format!("✔ FPGA configured via {} ({})", r.tool, r.device.name),
-                    program::Target::Flash => format!(
-                        "✔ Platform Flash written via {}. Set the MODE jumper to ROM: the design now loads at power-up.",
-                        r.tool
-                    ),
+                    program::Target::Flash => match r.booted {
+                        Some(true) => format!(
+                            "✔ Platform Flash written via {}; the FPGA booted from it and the design now loads at every power-up.",
+                            r.tool
+                        ),
+                        Some(false) => format!(
+                            "⚠ Platform Flash written and verified via {}, but the FPGA did not boot from it: set the MODE jumper to ROM and press PROG.",
+                            r.tool
+                        ),
+                        None => format!(
+                            "✔ Platform Flash written via {}. With the MODE jumper on ROM, the design loads at power-up.",
+                            r.tool
+                        ),
+                    },
                 })
                 .map_err(|e| e.to_string());
             let _ = tx.send(ProgMsg::Done(summary));
@@ -301,6 +425,10 @@ impl App {
                 }
                 Msg::Event(BuildEvent::Output { line, kind }) => self.log.push((kind, line)),
                 Msg::Event(BuildEvent::Info(line)) => self.log.push((LineKind::Normal, line)),
+                Msg::Event(BuildEvent::Notice(line)) => {
+                    run.notice = Some(line.clone());
+                    self.log.push((LineKind::Warning, line));
+                }
                 Msg::Event(BuildEvent::StageFinished { .. }) => {}
                 Msg::Done(r) => done = Some(r),
             }
@@ -338,19 +466,12 @@ impl App {
         egui::menu::bar(ui, |ui| {
             ui.menu_button("File", |ui| {
                 if ui.button("New project").clicked() {
-                    self.project = Project::new(std::env::current_dir().unwrap_or_default());
-                    self.project_path = None;
-                    self.log.clear();
-                    self.changed();
                     ui.close_menu();
+                    self.request(ui.ctx(), PendingAction::New);
                 }
                 if ui.button("Open project…").clicked() {
                     ui.close_menu();
-                    if let Some(p) =
-                        rfd::FileDialog::new().add_filter("Open Nexys project", &["toml"]).pick_file()
-                    {
-                        self.open_project(&p);
-                    }
+                    self.request(ui.ctx(), PendingAction::Open(None));
                 }
                 if ui.button("Save project").clicked() {
                     ui.close_menu();
@@ -362,7 +483,8 @@ impl App {
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    ui.close_menu();
+                    self.request(ui.ctx(), PendingAction::Quit);
                 }
             });
             ui.menu_button("Help", |ui| {
@@ -376,6 +498,9 @@ impl App {
                     .as_ref()
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "unsaved project".into());
+                if self.is_dirty() {
+                    ui.label(RichText::new("*").strong()).on_hover_text("Unsaved changes");
+                }
                 ui.weak(name);
             });
         });
@@ -390,7 +515,8 @@ impl App {
                 let mut remove = None;
                 for (i, src) in self.project.sources.iter().enumerate() {
                     ui.horizontal(|ui| {
-                        if ui.small_button("✕").on_hover_text("Remove from project").clicked() {
+                        // "🗙" is in egui's built-in icon font; "✕" is not and shows as a box.
+                        if ui.small_button("🗙").on_hover_text("Remove from project").clicked() {
                             remove = Some(i);
                         }
                         let color = if src.is_file() { None } else { Some(RED) };
@@ -405,13 +531,13 @@ impl App {
                     self.project.sources.remove(i);
                     changed = true;
                 }
-                if ui.button("Add VHDL files…").clicked() {
+                if ui.button("Add HDL files…").clicked() {
                     if let Some(files) = rfd::FileDialog::new()
                         .set_directory(&self.project.root)
                         .add_filter("HDL sources", &["vhd", "vhdl", "v"])
                         .pick_files()
                     {
-                        self.add_files(files);
+                        self.add_files(ui.ctx(), files);
                     }
                 }
             });
@@ -596,19 +722,32 @@ impl App {
             }
             return;
         }
-        for d in diags {
-            let color = match d.severity {
-                Severity::Error => RED,
-                Severity::Warning => YELLOW,
-                Severity::Info => ui.visuals().text_color(),
-            };
-            let location = match (&d.file, d.line) {
-                (Some(f), Some(l)) => format!("{}:{l}: ", display_rel(&self.project.root, f)),
-                (Some(f), None) => format!("{}: ", display_rel(&self.project.root, f)),
-                _ => String::new(),
-            };
-            ui.label(RichText::new(format!("{}: {location}{}", d.severity, d.message)).color(color));
-        }
+        let errors = diags.iter().filter(|d| d.severity == Severity::Error).count();
+        let warnings = diags.iter().filter(|d| d.severity == Severity::Warning).count();
+        ui.strong(format!(
+            "Checks: {errors} error{}, {warnings} warning{}",
+            if errors == 1 { "" } else { "s" },
+            if warnings == 1 { "" } else { "s" }
+        ));
+        // A long list scrolls on its own instead of pushing everything else away.
+        egui::ScrollArea::vertical().id_salt("checks").max_height(160.0).auto_shrink([false, true]).show(
+            ui,
+            |ui| {
+                for d in diags {
+                    let color = match d.severity {
+                        Severity::Error => RED,
+                        Severity::Warning => YELLOW,
+                        Severity::Info => ui.visuals().text_color(),
+                    };
+                    let location = match (&d.file, d.line) {
+                        (Some(f), Some(l)) => format!("{}:{l}: ", display_rel(&self.project.root, f)),
+                        (Some(f), None) => format!("{}: ", display_rel(&self.project.root, f)),
+                        _ => String::new(),
+                    };
+                    ui.label(RichText::new(format!("{}: {location}{}", d.severity, d.message)).color(color));
+                }
+            },
+        );
     }
 
     fn actions_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -640,6 +779,9 @@ impl App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(250));
             }
         });
+        if let Some(n) = self.running.as_ref().and_then(|r| r.notice.as_ref()) {
+            ui.label(RichText::new(n).color(YELLOW).small());
+        }
 
         ui.horizontal(|ui| {
             let have_bit = self.current_bitstream().is_some();
@@ -693,9 +835,15 @@ impl App {
                     }
                 });
                 let s = &o.summary;
-                for (label, value) in &s.utilization {
-                    ui.weak(format!("{label}: {value}"));
-                }
+                // Wrapped side by side: a few lines instead of one per resource.
+                ui.horizontal_wrapped(|ui| {
+                    for (i, (label, value)) in s.utilization.iter().enumerate() {
+                        if i > 0 {
+                            ui.weak("·");
+                        }
+                        ui.weak(format!("{}: {value}", label.trim_start_matches("Number of ")));
+                    }
+                });
                 match s.timing_met {
                     Some(true) => {
                         ui.label(
@@ -761,22 +909,50 @@ impl eframe::App for App {
         self.poll_build();
         self.poll_program();
 
+        // Closing the window with unsaved changes asks first, like File > Quit.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.is_dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.pending = Some(PendingAction::Quit);
+        }
+
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if !dropped.is_empty() {
-            self.add_files(dropped);
+            self.add_files(ctx, dropped);
         }
         if self.needs_analysis && self.running.is_none() {
             self.analysis = self.project.analyze();
             self.needs_analysis = false;
         }
 
+        let title = format!(
+            "{}{} - Open Nexys",
+            if self.is_dirty() { "*" } else { "" },
+            self.project_path
+                .as_ref()
+                .and_then(|p| p.parent())
+                .and_then(|d| d.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "unsaved project".into())
+        );
+        if self.window_title != title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
+        }
+
         egui::TopBottomPanel::top("menu").show(ctx, |ui| self.menu(ui));
         egui::TopBottomPanel::bottom("log")
             .resizable(true)
-            .default_height(240.0)
+            .default_height(170.0)
             .min_height(80.0)
             .show(ctx, |ui| self.log_panel(ui));
+        // The buttons and the build result stay visible above the log, however long the
+        // list of problems in the scrolling part gets.
+        egui::TopBottomPanel::bottom("actions").show(ctx, |ui| {
+            ui.add_space(4.0);
+            self.actions_section(ui, ctx);
+            ui.add_space(2.0);
+        });
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 if self.project.sources.is_empty() {
@@ -792,10 +968,9 @@ impl eframe::App for App {
                 ui.add_space(8.0);
                 ui.separator();
                 self.checks_section(ui);
-                ui.add_space(6.0);
-                self.actions_section(ui, ctx);
             });
         });
+        self.unsaved_dialog(ctx);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

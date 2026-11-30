@@ -17,6 +17,7 @@ pub mod project;
 pub mod runner;
 pub mod ucf;
 pub mod util;
+pub mod verilog;
 pub mod vhdl;
 
 pub use backend::{Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest};

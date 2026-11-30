@@ -103,6 +103,9 @@ pub struct ProgramReport {
     pub device: ChainDevice,
     /// The file actually sent to the tool (may be an adjusted copy).
     pub file: PathBuf,
+    /// After writing the Platform Flash: whether the FPGA was seen booting from it
+    /// (`None` when the tool cannot tell).
+    pub booted: Option<bool>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -425,22 +428,22 @@ fn program_runtime(
         Target::Fpga => adept::load_fpga(&mut chain, dev.index, payload, cancel, log).map_err(fail)?,
         Target::Flash => adept::program_flash(&mut chain, dev.index, payload, cancel, log).map_err(fail)?,
     }
+    let mut booted = None;
     match target {
         Target::Fpga => log("FPGA configured (DONE is high)".into()),
         Target::Flash => {
             log("Platform Flash written and verified".into());
             if let Some(fpga) = list.iter().find(|d| d.is_fpga()) {
-                let booted = adept::wait_fpga_done(&mut chain, fpga.index, std::time::Duration::from_secs(3))
+                let ok = adept::wait_fpga_done(&mut chain, fpga.index, std::time::Duration::from_secs(3))
                     .unwrap_or(false);
-                log(if booted {
-                    "The FPGA booted from the Platform Flash".into()
-                } else {
-                    "The FPGA did not boot from the Platform Flash yet: set the MODE jumper to ROM, then press PROG or power-cycle the board".into()
-                });
+                booted = Some(ok);
+                if ok {
+                    log("The FPGA booted from the Platform Flash".into());
+                }
             }
         }
     }
-    Ok(ProgramReport { tool, device: dev, file: file.to_path_buf() })
+    Ok(ProgramReport { tool, device: dev, file: file.to_path_buf(), booted })
 }
 
 fn program_ofl(
@@ -512,7 +515,7 @@ fn program_ofl(
     if !ok || failed {
         return Err(ProgramError::Failed { code, last: last_meaningful(&lines) });
     }
-    Ok(ProgramReport { tool, device: dev, file: file.to_path_buf() })
+    Ok(ProgramReport { tool, device: dev, file: file.to_path_buf(), booted: None })
 }
 
 fn program_adept(
@@ -567,7 +570,7 @@ fn program_adept(
     if !ok || !succeeded {
         return Err(ProgramError::Failed { code, last: last_meaningful(&lines) });
     }
-    Ok(ProgramReport { tool, device: dev, file: send })
+    Ok(ProgramReport { tool, device: dev, file: send, booted: None })
 }
 
 #[cfg(test)]

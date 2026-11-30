@@ -102,6 +102,8 @@ pub fn check_constraints(
         }
         let unmatched = if opts.allow_unmatched { Severity::Warning } else { Severity::Error };
         match top.port(base) {
+            // XST flattens a record port `r` into one net per field: `r_a`, `r_b<3>`, ...
+            None if record_port(top, base).is_some() => {}
             None => {
                 // TNM_NET / timing constraints on internal nets are legitimate.
                 if net.loc().is_some() {
@@ -167,7 +169,11 @@ pub fn check_constraints(
                 // Unknown width: fine if the port or any bit of it has a pin.
                 _ if !port.known_type => {
                     let base = port.name.to_ascii_lowercase();
-                    if net_pin.keys().any(|n| crate::ucf::split_bus_name(n).0 == base) {
+                    let field = format!("{base}_");
+                    if net_pin.keys().any(|n| {
+                        let n = crate::ucf::split_bus_name(n).0;
+                        n == base || n.starts_with(&field) && top.port(n).is_none()
+                    }) {
                         Vec::new()
                     } else {
                         vec![port.name.clone()]
@@ -202,6 +208,32 @@ pub fn check_constraints(
         }
     }
     diags
+}
+
+/// How well a UCF fits `top`: (pin-assigned nets that are ports of `top`, all pin-assigned
+/// nets). Used to choose among several UCF files.
+pub fn ucf_match(ucf: &UcfFile, top: &Entity) -> (usize, usize) {
+    let mut matched = 0;
+    let mut total = 0;
+    for net in ucf.nets().filter(|n| n.loc().is_some()) {
+        total += 1;
+        let base = net.base_and_index().0;
+        if top.port(base).is_some() || record_port(top, base).is_some() {
+            matched += 1;
+        }
+    }
+    (matched, total)
+}
+
+/// The port whose type the scanner does not know (possibly a record) that `net` could be a
+/// field of, as XST names them: `<port>_<field>`.
+fn record_port<'a>(top: &'a Entity, net: &str) -> Option<&'a crate::vhdl::Port> {
+    let net = net.to_ascii_lowercase();
+    top.ports.iter().filter(|p| !p.known_type).find(|p| {
+        net.strip_prefix(&p.name.to_ascii_lowercase())
+            .and_then(|rest| rest.strip_prefix('_'))
+            .is_some_and(|field| !field.is_empty())
+    })
 }
 
 /// When `pin` can drive on the other Nexys 2 die, the UCF was probably written for the other
@@ -318,6 +350,17 @@ mod tests {
         let d = run("NET clk LOC=B8;", top, false);
         assert_eq!(d.len(), 1);
         assert!(d[0].to_string().contains("without a LOC constraint: led"), "{d:?}");
+    }
+
+    #[test]
+    fn record_port_fields() {
+        let top = "entity t is port(clk : in std_logic; r : out rec_t); end t;";
+        let d = run("NET clk LOC=B8; NET \"r_a\" LOC = \"J14\"; NET \"r_b<0>\" LOC = \"J15\";", top, false);
+        assert!(d.is_empty(), "{d:?}");
+        // A known-type port's name is not a prefix for anything.
+        let d = run("NET clk LOC=B8; NET \"clk_x\" LOC = \"J14\"; NET r_a LOC=J15;", top, false);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].to_string().contains("`clk_x` is not a port"), "{d:?}");
     }
 
     #[test]

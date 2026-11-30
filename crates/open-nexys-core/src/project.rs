@@ -227,6 +227,29 @@ impl Project {
 
         a.top = self.resolve_top(&a.scan, &mut a.diagnostics);
 
+        // ISE cannot open non-ASCII paths. On Windows the build gets around that with 8.3
+        // short names; only report what cannot be shortened.
+        if self.build.backend == crate::BackendKind::Ise {
+            let root = Some(&self.root).filter(|r| r.is_dir());
+            let files = root.into_iter().chain(existing.iter().copied()).chain(self.constraints.iter());
+            if let Some(msg) =
+                files.filter(|p| p.exists()).find_map(|p| crate::backend::ise::non_ascii_path_problem(p))
+            {
+                a.diagnostics.push(Diagnostic::error(msg));
+            }
+        }
+
+        // The open flow places only pin-driven clocks; without this check a DCM fails late
+        // with "clock buffer ... is not fed by an input pin".
+        if self.build.backend == crate::BackendKind::Open {
+            if let Some(dcm) = ["dcm_sp", "dcm"].into_iter().find(|d| a.scan.instantiated.contains(*d)) {
+                a.diagnostics.push(Diagnostic::error(format!(
+                    "the design uses a DCM ({}, e.g. from `open-nexys ip dcm`), which the open backend does not support yet; build it with ISE (--backend ise, or `backend = \"ise\"` in nexys.toml)",
+                    dcm.to_ascii_uppercase()
+                )));
+            }
+        }
+
         match &self.constraints {
             None => a.diagnostics.push(Diagnostic::error(
                 "no constraints (.ucf) file: without pin assignments the design cannot drive the board",
@@ -248,9 +271,9 @@ impl Project {
     }
 
     fn resolve_top(&self, scan: &DesignScan, diags: &mut Vec<Diagnostic>) -> Option<String> {
-        let any_vhdl = self.sources.iter().any(|p| vhdl::is_vhdl(p));
+        let any_hdl = self.sources.iter().any(|p| vhdl::is_hdl(p));
         if let Some(top) = &self.top {
-            if any_vhdl && scan.entity(top).is_none() && self.sources.iter().all(|p| vhdl::is_vhdl(p)) {
+            if any_hdl && scan.entity(top).is_none() && self.sources.iter().all(|p| vhdl::is_hdl(p)) {
                 diags.push(Diagnostic::error(format!(
                     "top entity `{top}` not found; entities in the sources: {}",
                     list_names(scan.entities.iter().map(|e| e.name.as_str()))
@@ -292,6 +315,37 @@ fn list_names<'a>(names: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dcm_needs_ise_with_open_backend() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vhdl, _) = crate::ip::dcm("clk75", 50.0, 75.0).unwrap();
+        std::fs::write(dir.path().join("clk75.vhd"), vhdl).unwrap();
+        std::fs::write(
+            dir.path().join("top.vhd"),
+            "entity top is port(clk : in std_logic; o : out std_logic); end top;
+             architecture rtl of top is begin
+               u_clk : entity work.clk75 port map (clk_in => clk, rst => '0', clk_out => o);
+             end rtl;",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("top.ucf"), "NET clk LOC=B8; NET o LOC=J14;").unwrap();
+        let mut p = Project::new(dir.path());
+        p.sources = vec![dir.path().join("top.vhd"), dir.path().join("clk75.vhd")];
+        p.constraints = Some(dir.path().join("top.ucf"));
+        p.top = Some("top".into());
+        let ise = p.analyze();
+        assert!(!ise.diagnostics.iter().any(|d| d.message.contains("DCM")), "{:?}", ise.diagnostics);
+        p.build.backend = crate::BackendKind::Open;
+        let open = p.analyze();
+        assert!(
+            open.diagnostics
+                .iter()
+                .any(|d| d.severity == crate::Severity::Error && d.message.contains("--backend ise")),
+            "{:?}",
+            open.diagnostics
+        );
+    }
 
     #[test]
     fn roundtrip_relative_paths() {

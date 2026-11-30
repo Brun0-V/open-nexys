@@ -304,6 +304,9 @@ async function build(): Promise<void> {
               output.appendLine(`==> [${e.index + 1}/${e.total}] ${e.name}`);
             } else if (e.event === "log") {
               output.appendLine(e.line);
+              if (e.notice) {
+                progress.report({ message: e.line.slice(0, 100) });
+              }
             }
           },
           token,
@@ -426,7 +429,11 @@ async function program(uri: vscode.Uri | undefined, flash: boolean): Promise<voi
     if (r?.ok) {
       void vscode.window.showInformationMessage(
         flash
-          ? `Open Nexys: Platform Flash written (${r.device}) with ${r.tool}. Set the mode jumper to ROM: the design now loads at power-up.`
+          ? r.booted === false
+            ? `Open Nexys: Platform Flash written and verified (${r.device}) with ${r.tool}, but the FPGA did not boot from it: set the mode jumper to ROM and press PROG.`
+            : r.booted
+              ? `Open Nexys: Platform Flash written (${r.device}) with ${r.tool}; the FPGA booted from it and the design now loads at every power-up.`
+              : `Open Nexys: Platform Flash written (${r.device}) with ${r.tool}. With the mode jumper on ROM, the design loads at power-up.`
           : `Open Nexys: FPGA configured (${r.device}) with ${r.tool}.`,
       );
     } else {

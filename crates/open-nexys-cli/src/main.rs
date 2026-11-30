@@ -462,6 +462,7 @@ fn cmd_build(args: BuildArgs) -> Result<ExitCode, String> {
                 println!("{msg}");
             }
         }
+        BuildEvent::Notice(msg) => eprintln!("{YELLOW}note:{YELLOW:#} {msg}"),
     };
 
     match backend::check_and_build(&project, &tools, cancel, &mut on_event) {
@@ -569,12 +570,46 @@ fn cmd_init(dir: &Path, top: Option<String>, force: bool) -> Result<ExitCode, St
     let mut project = Project::new(&dir);
     project.name = dir.file_name().map(|n| n.to_string_lossy().into_owned());
     project.sources = sources;
-    project.constraints = ucfs.first().cloned();
-    if ucfs.len() > 1 {
-        eprintln!("{YELLOW}warning:{YELLOW:#} several .ucf files found; using {}", ucfs[0].display());
-    }
     let scan = vhdl::scan_files(&project.sources).map_err(|e| e.to_string())?;
     project.top = top.or_else(|| scan.guess_top().map(|e| e.name.clone()));
+    project.constraints = ucfs.first().cloned();
+    let top_entity = project.top.as_deref().and_then(|t| scan.entity(t));
+    if let (false, Some(entity)) = (ucfs.is_empty(), top_entity) {
+        // Several UCFs are often a design's own plus the board's master UCF: take the one
+        // whose nets best match the top entity's ports.
+        let fits: Vec<(PathBuf, usize, usize)> = ucfs
+            .iter()
+            .map(|p| {
+                let text =
+                    std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+                let (m, t) = open_nexys_core::check::ucf_match(&open_nexys_core::ucf::parse(&text).0, entity);
+                (p.clone(), m, t)
+            })
+            .collect();
+        // Most matching nets first, then the fewest extra nets.
+        let best = fits.iter().max_by_key(|(_, m, t)| (*m, std::cmp::Reverse(t - m))).cloned();
+        if let Some((path, matched, total)) = best {
+            if ucfs.len() > 1 {
+                eprintln!(
+                    "{YELLOW}warning:{YELLOW:#} several .ucf files found; using {} ({matched} of its {total} pin nets are ports of `{}`)",
+                    path.display(),
+                    entity.name
+                );
+            }
+            // A board master UCF lists every pin; the design uses only some of them.
+            if matched > 0 && matched < total {
+                project.build.allow_unmatched_constraints = true;
+                eprintln!(
+                    "{YELLOW}note:{YELLOW:#} {} assigns pins to {} nets the design does not have (a board master UCF?), so `allow_unmatched_constraints = true` is set",
+                    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    total - matched
+                );
+            }
+            project.constraints = Some(path);
+        }
+    } else if ucfs.len() > 1 {
+        eprintln!("{YELLOW}warning:{YELLOW:#} several .ucf files found; using {}", ucfs[0].display());
+    }
     if project.top.is_none() {
         let names: Vec<_> = scan.top_candidates().iter().map(|e| e.name.clone()).collect();
         eprintln!(
@@ -652,12 +687,42 @@ fn cmd_program(args: ProgramArgs) -> Result<ExitCode, String> {
             };
             let project = load_project(&input)?;
             let analysis = project.analyze();
-            let top = analysis.top.ok_or("cannot tell which bitstream to load; pass the .bit file")?;
-            let bit = project.output_bit(&top);
-            if !bit.is_file() {
-                return Err(format!("{} does not exist yet; run `open-nexys build` first", bit.display()));
+            match analysis.top {
+                Some(top) => {
+                    let bit = project.output_bit(&top);
+                    if !bit.is_file() {
+                        return Err(format!(
+                            "{} does not exist yet; run `open-nexys build` first",
+                            bit.display()
+                        ));
+                    }
+                    bit
+                }
+                // No top entity to name the file after: the build folder's only bitstream.
+                None => {
+                    let mut bits: Vec<PathBuf> = std::fs::read_dir(project.work_dir())
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("bit")))
+                        .collect();
+                    if let Some(out) = project.build.output.as_ref().map(|o| project.root.join(o)) {
+                        if out.is_file() && !bits.contains(&out) {
+                            bits.push(out);
+                        }
+                    }
+                    match bits.len() {
+                        1 => bits.remove(0),
+                        0 => return Err("cannot tell which bitstream to load and the build folder has none; pass the .bit file".into()),
+                        _ => return Err(format!(
+                            "cannot tell which bitstream to load ({} found in {}); pass the .bit file",
+                            bits.len(),
+                            project.work_dir().display()
+                        )),
+                    }
+                }
             }
-            bit
         }
     };
     let opts = ProgramOptions {
@@ -683,7 +748,7 @@ fn cmd_program(args: ProgramArgs) -> Result<ExitCode, String> {
     if json_mode() {
         emit(serde_json::json!({"event": "result", "ok": true, "tool": report.tool.to_string(),
             "device": report.device.name, "file": report.file.display().to_string(),
-            "target": if args.flash { "flash" } else { "fpga" }}));
+            "target": if args.flash { "flash" } else { "fpga" }, "booted": report.booted}));
         return Ok(ExitCode::SUCCESS);
     }
     match target {
@@ -693,10 +758,20 @@ fn cmd_program(args: ProgramArgs) -> Result<ExitCode, String> {
             report.tool,
             report.device.name
         ),
-        Target::Flash => println!(
-            "{GREEN}Platform Flash written{GREEN:#} ({}) via {}. Set the board's MODE jumper to ROM; the design now loads at power-up (or press PROG).",
-            report.device.name, report.tool
-        ),
+        Target::Flash => match report.booted {
+            Some(true) => println!(
+                "{GREEN}Platform Flash written{GREEN:#} ({}) via {}; the FPGA booted from it and the design now loads at every power-up.",
+                report.device.name, report.tool
+            ),
+            Some(false) => println!(
+                "{GREEN}Platform Flash written and verified{GREEN:#} ({}) via {}, {YELLOW}but the FPGA did not boot from it{YELLOW:#}: set the board's MODE jumper to ROM and press PROG (or power-cycle the board).",
+                report.device.name, report.tool
+            ),
+            None => println!(
+                "{GREEN}Platform Flash written{GREEN:#} ({}) via {}. With the board's MODE jumper on ROM, the design loads at power-up (or press PROG).",
+                report.device.name, report.tool
+            ),
+        },
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -805,6 +880,9 @@ fn build_json(
             emit(serde_json::json!({"event": "stage_done", "name": name, "ok": ok}))
         }
         BuildEvent::Info(line) => emit(serde_json::json!({"event": "log", "level": "info", "line": line})),
+        BuildEvent::Notice(line) => {
+            emit(serde_json::json!({"event": "log", "level": "warning", "notice": true, "line": line}))
+        }
     };
     let result = backend::check_and_build(project, tools, cancel, &mut on_event);
     let seconds = started.elapsed().as_secs_f64();
