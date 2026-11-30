@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+Released together with `open-nexys` 0.5.0 (faster recovery from ISE start-up hangs, full
+multi-line ISE errors, non-ASCII project paths, Verilog top-level detection, better UCF
+checks). In the extension: notices such as "map hung while starting; restarting it" now
+show in the build progress popup, and `Write to flash` only asks you to set the mode jumper
+when the FPGA didn't boot from the flash.
+
 ## 0.4.1
 
 Released together with `open-nexys` 0.4.1: programming the FPGA and the Platform Flash works

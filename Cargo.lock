@@ -2607,7 +2607,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "open-nexys"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anstream 0.6.21",
  "anstyle",
@@ -2618,7 +2618,7 @@ dependencies = [
 
 [[package]]
 name = "open-nexys-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "libloading",
  "open-nexys-fabric",
@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "open-nexys-fabric"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "bincode",
  "prjcombine-entity",
@@ -2643,7 +2643,7 @@ dependencies = [
 
 [[package]]
 name = "open-nexys-gui"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "eframe",
  "open-nexys-core",
