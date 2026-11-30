@@ -34,7 +34,7 @@ Download from the [latest release](https://github.com/Brun0-V/open-nexys/release
 | | `open-nexys-vX.Y.Z-windows-x86_64.zip` (window app + command-line tool) | Unzip it somewhere, e.g. `C:\OpenNexys`. To use `open-nexys` in a terminal, add that folder to your `PATH`. |
 | **Linux** | `Open_Nexys-vX.Y.Z-x86_64.AppImage` (window app + command-line tool) | `chmod +x Open_Nexys-*.AppImage`, then run it. To use it as the command-line tool, put `cli` before the command: `./Open_Nexys-*.AppImage cli build`. |
 | | `open-nexys-cli-vX.Y.Z-linux-x86_64.tar.gz` (command-line tool only) | Unpack it and put `open-nexys` in a folder on your `PATH`, e.g. `~/.local/bin`. |
-| **VS Code** | `open-nexys-X.Y.Z.vsix` | In VS Code: *Extensions* → `…` menu → *Install from VSIX…*. It downloads the command-line tool by itself. See [the extension's guide](editors/vscode/README.md). |
+| **VS Code** | Nothing to download | In VS Code, open *Extensions* (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>), search for **Open Nexys** and click *Install* ([Marketplace page](https://marketplace.visualstudio.com/items?itemName=brun0-v.open-nexys)). It downloads the command-line tool by itself. See [the extension's guide](editors/vscode/README.md). |
 
 ### Step 2: Install a toolchain
 

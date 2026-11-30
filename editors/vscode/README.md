@@ -5,10 +5,15 @@ VS Code. Mistakes in your VHDL and `.ucf` files are underlined as you save.
 
 ## Setup
 
-1. **Install the extension.** Download `open-nexys-X.Y.Z.vsix` from the
-   [latest release](https://github.com/Brun0-V/open-nexys/releases/latest). In VS Code, open
-   *Extensions* (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>) → `…` menu at the top →
-   *Install from VSIX…* and pick the file.
+1. **Install the extension.** In VS Code, open *Extensions*
+   (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>), search for **Open Nexys** and click
+   *Install*. Or install it from the
+   [Marketplace page](https://marketplace.visualstudio.com/items?itemName=brun0-v.open-nexys),
+   or from a terminal: `code --install-extension brun0-v.open-nexys`.
+
+   No internet access on that computer? Each
+   [release](https://github.com/Brun0-V/open-nexys/releases/latest) also has the extension
+   as a `.vsix` file: *Extensions* → `…` menu at the top → *Install from VSIX…*.
 2. **Let it download the Open Nexys tool.** The first time you use it, it offers to download
    the `open-nexys` command-line tool for you. Say yes. (Already have it? It's found on
    your `PATH`.)
