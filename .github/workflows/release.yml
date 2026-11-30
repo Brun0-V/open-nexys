@@ -13,22 +13,71 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Yosys, GHDL and openFPGALoader, trimmed from pinned upstream releases, so one download is
+  # enough: a `tools` folder in the AppImage and the archives, embedded (tools-*.tar.zst) in
+  # the single .exe and the bare CLIs, which unpack it on first use.
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: bundled-tools
+          key: bundled-tools-${{ hashFiles('packaging/tools/bundle-tools.sh') }}
+      - name: Bundle
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          packaging/tools/bundle-tools.sh linux-x64 bundled-tools/linux
+          rm -rf target/tool-cache
+          packaging/tools/bundle-tools.sh windows-x64 bundled-tools/windows
+      # tar keeps the Linux symlink and executable bits, which upload-artifact drops.
+      - run: |
+          for p in linux windows; do
+            tar -C bundled-tools/$p -cf tools-$p.tar .
+            zstd -19 -T0 -q tools-$p.tar -o tools-$p.tar.zst
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools
+          path: |
+            tools-*.tar
+            tools-*.tar.zst
+          retention-days: 1
+
   linux:
+    needs: [tools]
     # Oldest supported runner = oldest glibc, so the AppImage runs on more distros.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: tools
+      - run: mkdir -p target/tools && tar -C target/tools -xf tools-linux.tar
       - run: cargo build --release --locked --workspace
+      - name: Build the example with the bundled tools only
+        run: |
+          cp -a target/tools target/release/tools
+          env -i HOME="$HOME" PATH=/usr/bin:/bin target/release/open-nexys build examples/blinky
+          rm -rf target/release/tools examples/blinky/build
       - name: AppImage
-        run: packaging/linux/build-appimage.sh "${GITHUB_REF_NAME}"
+        run: packaging/linux/build-appimage.sh "${GITHUB_REF_NAME}" target/tools
       - name: CLI tarball
         run: |
           mkdir -p dist/open-nexys-cli
           cp target/release/open-nexys README.md LICENSE dist/open-nexys-cli/
+          cp -a target/tools dist/open-nexys-cli/tools
           tar -C dist -czf "dist/open-nexys-cli-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" open-nexys-cli
-          # Raw binary: what the VS Code extension downloads.
+      - name: Bare CLI with the tools embedded
+        run: |
+          OPEN_NEXYS_EMBED_TOOLS="$PWD/tools-linux.tar.zst" cargo build --release --locked -p open-nexys
+          mkdir -p "$RUNNER_TEMP/bare" && cp target/release/open-nexys "$RUNNER_TEMP/bare/"
+          env -i HOME="$HOME" XDG_DATA_HOME="$RUNNER_TEMP/data" PATH=/usr/bin:/bin \
+            "$RUNNER_TEMP/bare/open-nexys" build examples/blinky
+          # What the VS Code extension downloads.
           cp target/release/open-nexys dist/open-nexys-linux-x86_64
       - uses: actions/upload-artifact@v4
         with:
@@ -39,21 +88,49 @@ jobs:
             dist/open-nexys-linux-x86_64
 
   windows:
+    needs: [tools]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: tools
       - run: cargo build --release --locked --workspace
+      - name: Build the example with the bundled tools only
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path target/release/tools | Out-Null
+          tar -C target/release/tools -xf tools-windows.tar
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          target/release/open-nexys.exe doctor
+          target/release/open-nexys.exe build examples/blinky
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Remove-Item -Recurse -Force examples/blinky/build
       - name: Package
         shell: pwsh
         run: |
           $name = "open-nexys-$env:GITHUB_REF_NAME-windows-x86_64"
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
           Copy-Item target/release/open-nexys.exe, target/release/open-nexys-gui.exe, README.md, LICENSE "dist/$name/"
+          Copy-Item -Recurse target/release/tools "dist/$name/tools"
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
+          Remove-Item -Recurse -Force target/release/tools
+      - name: Single .exe and bare CLI with the tools embedded
+        shell: pwsh
+        run: |
+          $env:OPEN_NEXYS_EMBED_TOOLS = "$PWD\tools-windows.tar.zst"
+          cargo build --release --locked -p open-nexys -p open-nexys-gui
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\bare" | Out-Null
+          Copy-Item target/release/open-nexys.exe "$env:RUNNER_TEMP\bare\"
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\data"
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          & "$env:RUNNER_TEMP\bare\open-nexys.exe" build examples/blinky
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item target/release/open-nexys-gui.exe "dist/OpenNexys-$env:GITHUB_REF_NAME.exe"
-          # Raw CLI: what the VS Code extension downloads.
+          # What the VS Code extension downloads.
           Copy-Item target/release/open-nexys.exe "dist/open-nexys-windows-x86_64.exe"
       - uses: actions/upload-artifact@v4
         with:

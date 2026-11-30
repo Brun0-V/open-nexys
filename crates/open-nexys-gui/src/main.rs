@@ -83,6 +83,8 @@ struct App {
     analysis: Analysis,
     needs_analysis: bool,
     toolchain: Option<(BackendKind, ToolchainStatus)>,
+    /// First start of an executable with embedded tools: unpacking them in the background.
+    unpacking: Option<Receiver<()>>,
     log: Vec<(LineKind, String)>,
     running: Option<Running>,
     programming: Option<Programming>,
@@ -113,6 +115,7 @@ impl App {
             analysis: Analysis::default(),
             needs_analysis: true,
             toolchain: None,
+            unpacking: None,
             log: Vec::new(),
             running: None,
             programming: None,
@@ -124,7 +127,18 @@ impl App {
         if let Some(path) = arg.or_else(|| app.settings.last_project.clone()).filter(|p| p.exists()) {
             app.open_project(&path);
         }
-        app.probe();
+        if open_nexys_core::util::embedded_tools_pending() {
+            let (tx, rx) = mpsc::channel();
+            let ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || {
+                open_nexys_core::util::bundled_tools_dir();
+                let _ = tx.send(());
+                ctx.request_repaint();
+            });
+            app.unpacking = Some(rx);
+        } else {
+            app.probe();
+        }
         app
     }
 
@@ -134,6 +148,10 @@ impl App {
     }
 
     fn probe(&mut self) {
+        // Probing now would wait for the unpacking; it probes when that is done.
+        if self.unpacking.is_some() {
+            return;
+        }
         let kind = self.project.build.backend;
         self.toolchain = Some((kind, backend::make_backend(kind, &self.tools()).probe()));
     }
@@ -663,7 +681,12 @@ impl App {
                         }
                     });
                 }
-                if let Some((_, status)) = &self.toolchain {
+                if self.unpacking.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Unpacking the bundled tools (first start only)…");
+                    });
+                } else if let Some((_, status)) = &self.toolchain {
                     let (mark, color) = if status.ok { ("✔", GREEN) } else { ("✖", RED) };
                     ui.label(RichText::new(format!("{mark} {}", status.summary)).color(color));
                     for d in &status.details {
@@ -912,6 +935,10 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_build();
         self.poll_program();
+        if self.unpacking.as_ref().is_some_and(|rx| rx.try_recv().is_ok()) {
+            self.unpacking = None;
+            self.probe();
+        }
 
         // Closing the window with unsaved changes asks first, like File > Quit.
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.is_dirty() {

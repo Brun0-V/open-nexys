@@ -25,7 +25,7 @@ use super::{
 use crate::project::StartupClk;
 use crate::runner::{run_streaming, CancelToken, RunError};
 use crate::ucf;
-use crate::util::{find_in_path, tool_command};
+use crate::util::{find_tool_exe, tool_command};
 use crate::vhdl::is_vhdl;
 
 /// Cycles of self-check simulation run on every open build.
@@ -45,7 +45,7 @@ impl OpenBackend {
             .yosys
             .clone()
             .or_else(|| std::env::var_os("OPEN_NEXYS_YOSYS").map(PathBuf::from))
-            .or_else(|| find_in_path("yosys"))
+            .or_else(|| find_tool_exe("yosys"))
     }
 
     /// Whether Yosys can run the `ghdl` command, and whether it needs `-m ghdl` for it.
@@ -98,7 +98,7 @@ impl OpenBackend {
             .ghdl
             .clone()
             .or_else(|| std::env::var_os("OPEN_NEXYS_GHDL").map(PathBuf::from))
-            .or_else(|| find_in_path("ghdl"))
+            .or_else(|| find_tool_exe("ghdl"))
     }
 
     fn vhdl_frontend(&self, yosys: &Path) -> Option<VhdlFrontend> {

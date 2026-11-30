@@ -25,6 +25,125 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
+/// The tools shipped with release packages (Yosys, GHDL, openFPGALoader; see
+/// `packaging/tools/bundle-tools.sh`): a `tools` folder next to the executable, or the copy
+/// embedded in the executable, unpacked on first use. `None` when there are none.
+pub fn bundled_tools_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.canonicalize().unwrap_or(exe).parent()?.join("tools");
+    if dir.is_dir() {
+        return Some(dir);
+    }
+    embedded::dir()
+}
+
+/// Whether the executable carries embedded tools that are not unpacked yet, so the first
+/// [`bundled_tools_dir`] call will take a few seconds.
+pub fn embedded_tools_pending() -> bool {
+    embedded::pending()
+}
+
+#[cfg(embedded_tools)]
+mod embedded {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    /// `tools.tar.zst`, see `build.rs`.
+    static ARCHIVE: &[u8] = include_bytes!(env!("OPEN_NEXYS_TOOLS_ARCHIVE"));
+    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+    /// `<local data dir>/open-nexys/tools`.
+    fn base() -> Option<PathBuf> {
+        let data = if cfg!(windows) {
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        } else {
+            std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        };
+        Some(data?.join("open-nexys").join("tools"))
+    }
+
+    /// One folder per build of the bundle, so an upgrade unpacks its own tools.
+    fn target() -> Option<PathBuf> {
+        Some(base()?.join(format!("{}-{:x}", env!("CARGO_PKG_VERSION"), ARCHIVE.len())))
+    }
+
+    const MARKER: &str = ".complete";
+
+    pub fn pending() -> bool {
+        DIR.get().is_none() && target().is_some_and(|t| !t.join(MARKER).is_file())
+    }
+
+    pub fn dir() -> Option<PathBuf> {
+        DIR.get_or_init(|| match unpack() {
+            Ok(dir) => Some(dir),
+            Err(e) => {
+                eprintln!("open-nexys: could not unpack the bundled tools: {e}");
+                None
+            }
+        })
+        .clone()
+    }
+
+    fn unpack() -> std::io::Result<PathBuf> {
+        let missing = || std::io::Error::other("no local data folder (LOCALAPPDATA / HOME unset)");
+        let base = base().ok_or_else(missing)?;
+        let dir = target().ok_or_else(missing)?;
+        if !dir.join(MARKER).is_file() {
+            // Unpack beside the target and rename, so an interrupted run leaves no half folder.
+            let tmp = base.join(format!(".partial-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&tmp);
+            fs::create_dir_all(&tmp)?;
+            tar::Archive::new(zstd::Decoder::new(ARCHIVE)?).unpack(&tmp)?;
+            fs::write(tmp.join(MARKER), b"")?;
+            if fs::rename(&tmp, &dir).is_err() {
+                // Another instance got there first, or a broken leftover is in the way.
+                let _ = fs::remove_dir_all(&tmp);
+                if !dir.join(MARKER).is_file() {
+                    return Err(std::io::Error::other(format!("cannot create {}", dir.display())));
+                }
+            }
+        }
+        // Tools unpacked by older versions.
+        if let Ok(entries) = fs::read_dir(&base) {
+            for e in entries.flatten() {
+                if e.path() != dir && !e.file_name().to_string_lossy().starts_with(".partial-") {
+                    let _ = fs::remove_dir_all(e.path());
+                }
+            }
+        }
+        Ok(dir)
+    }
+}
+
+#[cfg(not(embedded_tools))]
+mod embedded {
+    // Only used when tools are embedded.
+    use tar as _;
+    use zstd as _;
+
+    pub fn pending() -> bool {
+        false
+    }
+    pub fn dir() -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+/// Locate an external tool: the bundled copy (`tools/bin` or `tools/<name>/bin`), then `PATH`.
+pub fn find_tool_exe(name: &str) -> Option<PathBuf> {
+    bundled_tools_dir()
+        .and_then(|tools| {
+            let file = exe_name(name);
+            [tools.join("bin").join(&file), tools.join(name.to_ascii_lowercase()).join("bin").join(&file)]
+                .into_iter()
+                .find(|p| is_executable(p))
+        })
+        .or_else(|| find_in_path(name))
+}
+
 pub fn is_executable(path: &Path) -> bool {
     #[cfg(unix)]
     {

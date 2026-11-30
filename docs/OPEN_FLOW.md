@@ -9,6 +9,10 @@ The flow uses [GHDL](https://github.com/ghdl/ghdl) to analyze VHDL, [Yosys](http
 
 ## 1. Install the toolchain
 
+Every Open Nexys download already includes the tools this flow uses (Yosys, GHDL and openFPGALoader), so there is nothing to install: skip to [verifying the installation](#2-verify-the-installation). The AppImage and the `.zip`/`.tar.gz` archives carry them in a `tools` folder next to the executables; the single Windows `.exe` and the bare CLI that the VS Code extension downloads carry them inside and unpack them on first use (to `%LOCALAPPDATA%\open-nexys` on Windows, `~/.local/share/open-nexys` on Linux).
+
+Install the tools yourself only if you build Open Nexys from source or want other versions. Open Nexys looks for each tool in this order: the location given with an option or environment variable (`OPEN_NEXYS_YOSYS`, `OPEN_NEXYS_GHDL`, `OPEN_NEXYS_OPENFPGALOADER`), the bundled `tools` folder, then `PATH`. Only these three tools are used, so instead of the whole OSS CAD Suite you can also install your distribution's `yosys`, `ghdl` (or `yosys-plugin-ghdl`) and `openfpgaloader` packages.
+
 ### Windows
 
 1. Download the latest **OSS CAD Suite** for Windows from its [releases page](https://github.com/YosysHQ/oss-cad-suite-build/releases). Get the `oss-cad-suite-windows-x64-*.exe` installer and run it. It extracts the tools into an `oss-cad-suite` folder.

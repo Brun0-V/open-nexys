@@ -19,7 +19,7 @@ use std::process::Command;
 use crate::adept;
 use crate::flash::{self, StartupClock};
 use crate::runner::{run_streaming, CancelToken, RunError};
-use crate::util::{find_in_path, tool_command};
+use crate::util::{find_in_path, find_tool_exe, tool_command};
 
 /// Digilent's USB vendor ID.
 pub const DIGILENT_VID: u16 = 0x1443;
@@ -147,7 +147,7 @@ pub fn find_tool(kind: ToolKind, opts: &ProgramOptions) -> Option<PathBuf> {
             .openfpgaloader
             .clone()
             .or_else(|| std::env::var_os("OPEN_NEXYS_OPENFPGALOADER").map(PathBuf::from))
-            .or_else(|| find_in_path("openFPGALoader")),
+            .or_else(|| find_tool_exe("openFPGALoader")),
         ToolKind::Adept => opts
             .djtgcfg
             .clone()

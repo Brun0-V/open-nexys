@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+Released together with `open-nexys` 0.6.1, whose downloads include the open-source tools
+(Yosys, GHDL, openFPGALoader). The CLI the extension downloads carries them inside and
+unpacks them on first use, so the open-source flow works without installing anything else.
+
 ## 0.6.0
 
 Released together with `open-nexys` 0.6.0, whose open-source flow is now the default and

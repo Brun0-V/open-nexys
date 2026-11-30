@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/open-nexys-core", "crates/open-nexys-cli", "crates/open-nexys-gui", "crates/open-nexys-fabric"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/Brun0-V/open-nexys"

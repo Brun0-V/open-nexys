@@ -33,38 +33,38 @@ Download the latest version from the [releases page](https://github.com/Brun0-V/
 <tbody>
 <tr>
 <td rowspan="2"><strong>Windows</strong></td>
-<td><code>OpenNexys-vX.Y.Z.exe</code><br>(graphical interface)</td>
-<td>Run the executable. No installation is required.</td>
+<td><code>OpenNexys-vX.Y.Z.exe</code><br>(graphical interface + open-source tools)</td>
+<td>Run the executable. No installation is required. On first start it unpacks the open-source tools it carries to <code>%LOCALAPPDATA%\open-nexys</code>.</td>
 </tr>
 <tr>
-<td><code>open-nexys-vX.Y.Z-windows-x86_64.zip</code><br>(graphical interface + CLI)</td>
-<td>Extract it to a folder of your choice, such as <code>C:\OpenNexys</code>. To run <code>open-nexys</code> from a terminal, add that folder to your <code>PATH</code>.</td>
+<td><code>open-nexys-vX.Y.Z-windows-x86_64.zip</code><br>(graphical interface + CLI + open-source tools)</td>
+<td>Extract it to a folder of your choice, such as <code>C:\OpenNexys</code>, keeping the <code>tools</code> folder next to the executables. To run <code>open-nexys</code> from a terminal, add that folder to your <code>PATH</code>.</td>
 </tr>
 <tr>
 <td rowspan="2"><strong>Linux</strong></td>
-<td><code>Open_Nexys-vX.Y.Z-x86_64.AppImage</code><br>(graphical interface + CLI)</td>
+<td><code>Open_Nexys-vX.Y.Z-x86_64.AppImage</code><br>(graphical interface + CLI + open-source tools)</td>
 <td>Make it executable with <code>chmod +x Open_Nexys-*.AppImage</code>, then run it. To use the CLI, append <code>cli</code> before the command, e.g. <code>./Open_Nexys-*.AppImage cli build</code>.</td>
 </tr>
 <tr>
-<td><code>open-nexys-cli-vX.Y.Z-linux-x86_64.tar.gz</code><br>(CLI only)</td>
-<td>Extract the archive and place <code>open-nexys</code> in a folder on your <code>PATH</code>, such as <code>~/.local/bin</code>.</td>
+<td><code>open-nexys-cli-vX.Y.Z-linux-x86_64.tar.gz</code><br>(CLI + open-source tools)</td>
+<td>Extract the archive somewhere, such as <code>~/.local/share/open-nexys</code>, keeping the <code>tools</code> folder next to <code>open-nexys</code>. Then add that folder to your <code>PATH</code> or symlink <code>open-nexys</code> into <code>~/.local/bin</code>.</td>
 </tr>
 <tr>
 <td><strong>VS Code</strong></td>
 <td>Nothing to download</td>
-<td>Open <em>Extensions</em> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>), search for <strong>Open Nexys</strong>, and click <em>Install</em>. The extension automatically downloads the CLI. See the <a href="editors/vscode/README.md">extension's guide</a> or its <a href="https://marketplace.visualstudio.com/items?itemName=brun0-v.open-nexys">Marketplace page</a>.</td>
+<td>Open <em>Extensions</em> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>), search for <strong>Open Nexys</strong>, and click <em>Install</em>. The extension automatically downloads the CLI, which includes the open-source tools. See the <a href="editors/vscode/README.md">extension's guide</a> or its <a href="https://marketplace.visualstudio.com/items?itemName=brun0-v.open-nexys">Marketplace page</a>.</td>
 </tr>
 </tbody>
 </table>
 
-### Step 2: Install a toolchain
+### Step 2: Choose a toolchain
 
-Open Nexys relies on external tools to synthesize, place, route, and generate the bitstream. Choose one of the following toolchains:
+Open Nexys relies on external tools to synthesize the design. Choose one of the following toolchains:
 
 | | **Open-source toolchain** (default) | **Xilinx ISE 14.7 WebPACK** |
 |---|---|---|
 | What it is | GHDL + Yosys, with Open Nexys' own place-and-route implementation | The official Xilinx toolchain, available for free |
-| Download size | ~1 GB | ~6 GB |
+| Download size | Included in every download above | ~6 GB |
 | Supported designs | Logic, counters and adders, LUT RAM, block RAM and ROMs, multipliers, DCM clock generators, tristate and `inout` pins, IO standards | All Nexys 2 designs |
 | Timing check | Estimated from the data sheet | Exact |
 | Additional features | No additional features; see [programming the board](docs/PROGRAMMING.md) | Includes the USB programming driver on Windows |
@@ -86,7 +86,7 @@ open-nexys doctor
 A successful check looks something like this:
 
 ```text
-[ok] Open source (open): GHDL + Yosys at C:\oss-cad-suite\bin\yosys.exe
+[ok] Open source (open): GHDL + Yosys at C:\OpenNexys\tools\bin\yosys.exe
 [ok] programmer Digilent Adept: C:\WINDOWS\System32\djtg.dll
 ```
 

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Package target/release/{open-nexys,open-nexys-gui} as an AppImage.
-# Usage: packaging/linux/build-appimage.sh <version>
+# Usage: packaging/linux/build-appimage.sh <version> [tools-dir]
+# tools-dir: output of packaging/tools/bundle-tools.sh linux-x64, shipped as usr/bin/tools.
 set -euo pipefail
-VERSION="${1:?usage: build-appimage.sh <version>}"
+VERSION="${1:?usage: build-appimage.sh <version> [tools-dir]}"
+TOOLS="${2:-}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIST="$ROOT/dist"
 APPDIR="$DIST/AppDir"
@@ -18,6 +20,9 @@ install -m644 "$ROOT/packaging/linux/open-nexys.desktop" "$APPDIR/usr/share/appl
 install -m644 "$ROOT/assets/icon.svg" "$APPDIR/open-nexys.svg"
 install -m644 "$ROOT/assets/icon.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/open-nexys.svg"
 ln -sf open-nexys.svg "$APPDIR/.DirIcon"
+if [ -n "$TOOLS" ]; then
+  cp -a "$TOOLS" "$APPDIR/usr/bin/tools"
+fi
 
 if [ ! -x "$TOOL" ]; then
   curl -fsSL -o "$TOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
