@@ -30,7 +30,10 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
 /// embedded in the executable, unpacked on first use. `None` when there are none.
 pub fn bundled_tools_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let dir = exe.canonicalize().unwrap_or(exe).parent()?.join("tools");
+    // Resolve symlinks (an `open-nexys` linked into ~/.local/bin). Not on Windows: there
+    // `canonicalize` returns a `\\?\` path, which GHDL cannot find its libraries from.
+    let exe = if cfg!(windows) { exe } else { exe.canonicalize().unwrap_or(exe) };
+    let dir = exe.parent()?.join("tools");
     if dir.is_dir() {
         return Some(dir);
     }
@@ -161,6 +164,15 @@ pub fn is_executable(path: &Path) -> bool {
 /// tool finds its DLLs even when only `bin` is on `PATH` or the tool was given by full path.
 pub fn tool_command(exe: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(exe);
+    // GHDL finds its standard libraries (`<prefix>/lib/ghdl`) from its own path, which fails
+    // for some paths (e.g. Windows `\\?\` ones); give it the prefix when it is the usual one.
+    let is_ghdl = exe.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("ghdl"));
+    if is_ghdl && std::env::var_os("GHDL_PREFIX").is_none() {
+        let prefix = exe.parent().and_then(Path::parent).map(|p| p.join("lib").join("ghdl"));
+        if let Some(prefix) = prefix.filter(|p| p.join("std").is_dir() || p.join("ieee").is_dir()) {
+            cmd.env("GHDL_PREFIX", prefix);
+        }
+    }
     if cfg!(windows) {
         let lib = exe.parent().and_then(Path::parent).map(|p| p.join("lib")).filter(|l| l.is_dir());
         if let Some(lib) = lib {
