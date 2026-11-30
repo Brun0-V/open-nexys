@@ -91,7 +91,16 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: .github
+      - name: Release notes (which file is which)
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          sed -e "s/VERSION/${tag}/g" -e "s/X\.Y\.Z/${tag#v}/g" src/.github/release-notes.md > release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          body_path: release-notes.md
           generate_release_notes: true
