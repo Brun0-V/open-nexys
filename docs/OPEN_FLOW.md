@@ -1,84 +1,98 @@
-# Building without ISE (open-source flow)
+# Building Without ISE: The Open-Source Flow
 
-ISE is a 6 GB download from 2013. Open Nexys can also build bitstreams with open-source
-tools only: [GHDL](https://github.com/ghdl/ghdl) reads the VHDL,
-[Yosys](https://github.com/YosysHQ/yosys) turns it into logic, and Open Nexys itself
-places it on the chip and writes the `.bit` file.
+Xilinx ISE is a roughly 6 GB download from 2013. Open Nexys also supports an experimental build flow based entirely on open-source tools.
 
-It's **experimental**: it works on real boards, but only for simpler designs (see
-[what works](#what-works) below). For anything else, use ISE.
+The flow uses [GHDL](https://github.com/ghdl/ghdl) to analyze VHDL, [Yosys](https://github.com/YosysHQ/yosys) to synthesize the design, and Open Nexys to place and route the resulting logic and generate the `.bit` file.
 
-## Setup
+> [!WARNING]
+> The open-source flow is experimental. It has been tested on real hardware, but currently supports only simpler designs. Check the [supported features](#supported-features) before choosing this backend. For designs that require unsupported FPGA resources, use ISE.
+
+## 1. Install the toolchain
 
 ### Windows
 
-1. Download the latest **OSS CAD Suite** for Windows from its
-   [releases page](https://github.com/YosysHQ/oss-cad-suite-build/releases)
-   (`oss-cad-suite-windows-x64-*.exe`). Run it; it unpacks to a folder `oss-cad-suite`.
-2. The Windows OSS CAD Suite doesn't include GHDL, so get it separately: from the
-   [GHDL releases](https://github.com/ghdl/ghdl/releases), download
-   `ghdl-mcode-*-ucrt64.zip` and unzip it.
-3. Add both `bin` folders to your `PATH`: search Windows for *Edit environment variables
-   for your account* → *Path* → *Edit* → *New*, and add for example
-   `C:\oss-cad-suite\bin` and `C:\ghdl\bin`. Open a new terminal afterwards.
-4. To program the board without ISE, install Digilent's
-   [Adept 2 Runtime](https://digilent.com/reference/software/adept/start)
-   (see [Programming](PROGRAMMING.md)).
+1. Download the latest **OSS CAD Suite** for Windows from its [releases page](https://github.com/YosysHQ/oss-cad-suite-build/releases). Get the `oss-cad-suite-windows-x64-*.exe` installer and run it. It extracts the tools into an `oss-cad-suite` folder.
+2. The Windows OSS CAD Suite does not include GHDL. Download it separately from the [GHDL releases](https://github.com/ghdl/ghdl/releases), using the `ghdl-mcode-*-ucrt64.zip` package, and extract it.
+3. Add both `bin` directories to your `PATH`:
+   - Search Windows for *Edit environment variables for your account*.
+   - Select *Path* → *Edit* → *New*.
+   - Add the directories, for example `C:\oss-cad-suite\bin` and `C:\ghdl\bin`.
+4. Open a new terminal so the updated `PATH` takes effect.
+5. To program the board without ISE, install Digilent's [Adept 2 Runtime](https://digilent.com/reference/software/adept/start). See [Programming the board](PROGRAMMING.md).
 
 ### Linux
 
-1. Download the latest **OSS CAD Suite** for Linux from its
-   [releases page](https://github.com/YosysHQ/oss-cad-suite-build/releases) and unpack it:
-   ```
+1. Download the latest **OSS CAD Suite** for Linux from its [releases page](https://github.com/YosysHQ/oss-cad-suite-build/releases).
+2. Extract it and add its `bin` directory to your `PATH`:
+
+   ```sh
    tar xzf oss-cad-suite-linux-x64-*.tgz -C ~
    echo 'export PATH="$HOME/oss-cad-suite/bin:$PATH"' >> ~/.bashrc
    ```
-   Open a new terminal afterwards. It includes GHDL and openFPGALoader.
-2. To program the board, add the USB permission rule from [Programming](PROGRAMMING.md).
 
-### Check
+3. Open a new terminal to load the updated environment.
 
-```
+The Linux OSS CAD Suite includes both GHDL and openFPGALoader.
+
+To program the board, add the USB permission rule described in [Programming the board](PROGRAMMING.md).
+
+## 2. Verify the installation
+
+Run:
+
+```sh
 open-nexys doctor
 ```
 
-should show `[ok] Open source (experimental)`.
+The output should include:
 
-## Use it
+```text
+[ok] Open source (experimental)
+```
 
-- Window app: set *Toolchain* to **Open source (experimental)**.
-- Command line: `open-nexys build --backend open`, or put `backend = "open"` in the
-  `[build]` section of `nexys.toml`.
-- VS Code: *Open Nexys: Select Toolchain* → *Open source*.
+If the toolchain is not detected, check that the required `bin` directories are on your `PATH` and open a new terminal.
 
-Builds take a few seconds. Programming works exactly as with ISE.
+## 3. Select the open-source backend
 
-## What works
+Choose the backend according to how you use Open Nexys:
 
-| | |
-|---|---|
-| ✅ Logic, counters, state machines, 7-segment displays, switches, buttons, LEDs | |
-| ✅ One or more clocks entering on a clock pin (the board's 50 MHz clock is B8) | |
-| ✅ `PULLUP` / `PULLDOWN` in the UCF | |
-| ✅ Small memories and ROMs (built from logic) | a few hundred bytes at most |
-| ❌ Clock generators (DCMs, `open-nexys ip dcm`) | `check` tells you; use ISE |
-| ❌ Block RAM, multipliers, large memories | use ISE |
-| ❌ Bidirectional (`inout`) pins | use ISE |
-| ❌ Timing analysis | it doesn't check that the design is fast enough. Fine for LEDs, buttons, UART, PS/2, LCD; for designs that push the 50 MHz clock, use ISE. |
-| ⚠️ Nexys 2 1200K board | should work, but hasn't been tested on a real board yet |
+- **Graphical interface:** set *Toolchain* to **Open source (experimental)**.
+- **Command line:** pass `--backend open` to the build command:
 
-If a design needs something on the ❌ list, the build stops with a message saying so.
+  ```sh
+  open-nexys build --backend open
+  ```
 
-## How it's checked
+  Alternatively, set `backend = "open"` in the `[build]` section of `nexys.toml`.
+- **VS Code:** use *Open Nexys: Select Toolchain* → *Open source*.
 
-- Every bitstream is rebuilt into a circuit from its configuration bits and simulated
-  side by side with the original design before it's saved. If they ever disagree, the
-  build fails instead of giving you a broken file.
-- Bitstreams built this way were loaded into a real Nexys 2 500K and the FPGA's pins were
-  read back over JTAG: switches and LEDs, a counter, a 4-digit 7-segment display, an LFSR
-  and a ROM all behaved exactly as designed.
+Builds typically take a few seconds. Programming the board works the same way as with ISE.
 
-Reports from other designs, and especially from the 1200K board, are welcome:
-[open an issue](https://github.com/Brun0-V/open-nexys/issues).
+## 4. Supported features
 
-The technical details are in [Developing Open Nexys](DEVELOPMENT.md#the-open-source-flow).
+The open-source flow supports a subset of the Spartan-3E features.
+
+| Support | Feature | Notes |
+|---|---|---|
+| <span>✅</span> | Logic, counters, state machines, 7-segment displays, switches, buttons, and LEDs | |
+| <span>✅</span> | One or more clocks connected to clock pins | The Nexys 2's 50 MHz clock is on pin B8. |
+| <span>✅</span> | `PULLUP` and `PULLDOWN` in the UCF | |
+| <span>✅</span> | Small memories and ROMs implemented using logic | A few hundred bytes at most. |
+| <span>❌</span> | Clock generators (DCMs, `open-nexys ip dcm`) | `check` reports this limitation. Use ISE instead. |
+| <span>❌</span> | Block RAM, multipliers, and large memories | Use ISE instead. |
+| <span>❌</span> | Bidirectional (`inout`) pins | Use ISE instead. |
+| <span>❌</span> | Timing analysis | The flow does not verify that a design meets its timing requirements. It is suitable for LEDs, buttons, UART, PS/2, and LCD projects. Use ISE for designs that push the 50 MHz clock. |
+| <span>⚠️</span> | Nexys 2 1200K | Expected to work, but has not yet been tested on a physical board. |
+
+If a design requires an unsupported feature, the build stops and reports the reason.
+
+## 5. Validation
+
+The open-source flow performs a self-check before saving each bitstream.
+
+- The generated bitstream is decoded back into a circuit and simulated alongside the original design. If the two disagree, the build fails rather than producing an unchecked file.
+- Bitstreams generated by this flow have also been tested on a real Nexys 2 500K. The FPGA's pins were read back over JTAG while testing switches and LEDs, a counter, a four-digit 7-segment display, an LFSR, and a ROM. All tested designs behaved as expected.
+
+Reports from additional designs, especially on the Nexys 2 1200K, are welcome. Please [open an issue](https://github.com/Brun0-V/open-nexys/issues) with your results.
+
+For implementation details and further validation results, see [Developing Open Nexys](DEVELOPMENT.md#the-open-source-flow).
