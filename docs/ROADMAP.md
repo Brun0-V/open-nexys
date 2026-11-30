@@ -30,7 +30,8 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 ## Stage B: fully open flow
 
 ```
-VHDL ─► GHDL+Yosys ─► netlist ─► pack ─► place ─► route ─► bitgen ─► .bit     (working: see OPEN_FLOW.md)
+VHDL ─► GHDL+Yosys ─► netlist ─► pack ─► place ─► route ─► bitgen ─► .bit     (the default: see OPEN_FLOW.md)
+                                                           └─► self-check, timing estimate
 ```
 
 It turned out the hardest part (reverse-engineering the chip) was already done:
@@ -43,13 +44,17 @@ bitstream database for the Spartan-3E family, under 0BSD/Apache-2.0. Open Nexys 
 - [x] B4: packer, simulated-annealing placer, negotiated-congestion router
 - [x] Self-check: re-simulate every generated bitstream against its netlist
 - [x] Hardware test on a real Nexys 2 500K (see OPEN_FLOW.md)
-- [ ] Carry chains (MUXCY/XORCY) for fast adders and counters
-- [ ] Block RAM, multipliers, LUT RAM / SRL16
-- [ ] IOSTANDARD / DRIVE / SLEW from the UCF, tristate and bidirectional pins
-- [ ] DCMs (clock multiplication/division)
-- [ ] Timing analysis. Project Combine has no Spartan-3E speed data yet, so this needs
-      measurements or another source.
-- [ ] Make the open flow the default once hardware tests pass
+- [x] Carry chains (MUXCY/XORCY) for fast adders and counters
+- [x] Block RAM, multipliers, LUT RAM / SRL16
+- [x] IOSTANDARD / DRIVE / SLEW from the UCF, tristate and bidirectional pins
+- [x] DCMs (clock multiplication/division)
+- [x] Timing analysis: *estimated*. Logic delays come from Xilinx's data sheet (DS312);
+      routing delays are estimated per wire type, since only ISE's speed files have them.
+- [x] Make the open flow the default
+- [ ] Hardware tests of carry chains, LUT RAM, block RAM, multipliers, DCMs and tristate
+      pins (so far they pass the self-check and simulation only)
+- [ ] Measured routing delays, to make the timing estimate exact
+- [ ] Wide-LUT muxes (MUXF5–MUXF8), DCM phase shift, differential IO standards
 
 ### Not taking ISE apart
 

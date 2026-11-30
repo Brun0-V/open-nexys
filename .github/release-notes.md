@@ -10,5 +10,5 @@
 | `open-nexys-windows-x86_64.exe` | The bare Windows command-line tool. The VS Code extension downloads this; you don't need it otherwise. |
 | `open-nexys-linux-x86_64` | The bare Linux command-line tool. The VS Code extension downloads this; you don't need it otherwise. |
 
-You also need a toolchain to build with: Xilinx ISE 14.7 WebPACK or the open-source tools.
+You also need a toolchain to build with: the open-source tools (the default) or Xilinx ISE 14.7 WebPACK.
 See the [setup guide](https://github.com/Brun0-V/open-nexys#1-setup).

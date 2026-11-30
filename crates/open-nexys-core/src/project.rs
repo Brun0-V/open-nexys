@@ -13,7 +13,7 @@
 //! speed = "4"
 //!
 //! [build]                     # optional
-//! backend = "ise"             # or "open" (experimental)
+//! backend = "open"            # (default) or "ise"
 //! startup_clk = "jtag"        # or "cclk" when booting from Platform Flash
 //! out_dir = "build"
 //! ```
@@ -239,17 +239,6 @@ impl Project {
             }
         }
 
-        // The open flow places only pin-driven clocks; without this check a DCM fails late
-        // with "clock buffer ... is not fed by an input pin".
-        if self.build.backend == crate::BackendKind::Open {
-            if let Some(dcm) = ["dcm_sp", "dcm"].into_iter().find(|d| a.scan.instantiated.contains(*d)) {
-                a.diagnostics.push(Diagnostic::error(format!(
-                    "the design uses a DCM ({}, e.g. from `open-nexys ip dcm`), which the open backend does not support yet; build it with ISE (--backend ise, or `backend = \"ise\"` in nexys.toml)",
-                    dcm.to_ascii_uppercase()
-                )));
-            }
-        }
-
         match &self.constraints {
             None => a.diagnostics.push(Diagnostic::error(
                 "no constraints (.ucf) file: without pin assignments the design cannot drive the board",
@@ -317,7 +306,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dcm_needs_ise_with_open_backend() {
+    fn dcm_accepted_by_both_backends() {
         let dir = tempfile::tempdir().unwrap();
         let (vhdl, _) = crate::ip::dcm("clk75", 50.0, 75.0).unwrap();
         std::fs::write(dir.path().join("clk75.vhd"), vhdl).unwrap();
@@ -338,13 +327,7 @@ mod tests {
         assert!(!ise.diagnostics.iter().any(|d| d.message.contains("DCM")), "{:?}", ise.diagnostics);
         p.build.backend = crate::BackendKind::Open;
         let open = p.analyze();
-        assert!(
-            open.diagnostics
-                .iter()
-                .any(|d| d.severity == crate::Severity::Error && d.message.contains("--backend ise")),
-            "{:?}",
-            open.diagnostics
-        );
+        assert!(!open.diagnostics.iter().any(|d| d.message.contains("DCM")), "{:?}", open.diagnostics);
     }
 
     #[test]

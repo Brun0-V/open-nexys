@@ -2,7 +2,7 @@
   "name": "open-nexys",
   "displayName": "Open Nexys",
   "description": "Build, check and program Digilent Nexys 2 (Spartan-3E) FPGA designs from VS Code: ISE or fully open-source backend, USB programming, Platform Flash, IP cores.",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "publisher": "brun0-v",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -196,9 +196,9 @@
             "open"
           ],
           "enumDescriptions": [
-            "Use the backend in nexys.toml (default ISE)",
+            "Use the backend in nexys.toml (default: open source)",
             "Xilinx ISE 14.7 WebPACK",
-            "Open source: GHDL + Yosys + Open Nexys place & route (experimental)"
+            "Open source: GHDL + Yosys + Open Nexys place & route"
           ],
           "default": "project",
           "description": "Toolchain used to build bitstreams."

@@ -74,6 +74,56 @@ fn stress_open_flow() {
 }
 
 #[test]
+fn arith_open_flow() {
+    // Carry chains (adder), block RAM, a combinational multiplier, dual-port LUT RAM.
+    let out = build("arith", 2000);
+    assert_eq!(out.summary.brams, 1);
+    assert_eq!(out.summary.mults, 1);
+    let t = out.summary.timing.as_ref().expect("timing estimate");
+    assert!(t.worst_ns > 2.0 && t.worst_ns < 40.0, "{t:?}");
+    reparse(&out.bit);
+}
+
+#[test]
+fn memio_open_flow() {
+    // 16/32/64-deep LUT RAMs, SRL16E, a registered MULT18X18SIO, a dual-port block RAM
+    // with initial contents, a tristate output and two bidirectional pins.
+    let out = build("memio", 2000);
+    assert_eq!(out.summary.brams, 1);
+    assert_eq!(out.summary.ios, 32);
+    reparse(&out.bit);
+}
+
+#[test]
+fn clkgen_open_flow() {
+    // DCM (CLKFX = 50 MHz x 3 / 2) driving a global clock buffer.
+    let out = build("clkgen", 1000);
+    assert_eq!(out.summary.dcms, 1);
+    assert_eq!(out.summary.bufgs, 1);
+    reparse(&out.bit);
+}
+
+#[test]
+fn io_standards_from_options() {
+    let _g = serial();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/designs/");
+    let json = std::fs::read_to_string(format!("{dir}blinky.json")).unwrap();
+    let (pins, _) = pins(&std::fs::read_to_string(format!("{dir}blinky.ucf")).unwrap());
+    let mut opts = pnr::Options::default();
+    opts.iostd
+        .insert("led<*>".into(), pnr::io::IoStd { standard: "LVCMOS33".into(), drive: Some(8), fast: true });
+    pnr::run(fabric(), &json, Some("blinky"), &pins, &opts, &mut |_| {}).expect("LVCMOS33 8 mA fast");
+    opts.iostd.insert(
+        "led<*>".into(),
+        pnr::io::IoStd { standard: "LVCMOS18".into(), drive: Some(16), fast: false },
+    );
+    let err = pnr::run(fabric(), &json, Some("blinky"), &pins, &opts, &mut |_| {})
+        .err()
+        .expect("no 16 mA on LVCMOS18");
+    assert!(err.contains("DRIVE"), "{err}");
+}
+
+#[test]
 fn reports_missing_pin() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/designs/");
     let json = std::fs::read_to_string(format!("{dir}blinky.json")).unwrap();

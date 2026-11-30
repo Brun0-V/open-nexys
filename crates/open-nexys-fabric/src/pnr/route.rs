@@ -21,11 +21,22 @@ pub type Solution = Vec<Vec<u32>>;
 const BASE: f64 = 1.0;
 
 pub fn route(g: &RoutingGraph, nets: &[NetReq], log: &mut dyn FnMut(String)) -> Result<Solution, String> {
+    route_avoiding(g, nets, &HashSet::new(), log)
+}
+
+/// Route, never using the `blocked` wires (e.g. inputs that are tied to a constant).
+pub fn route_avoiding(
+    g: &RoutingGraph,
+    nets: &[NetReq],
+    blocked: &HashSet<NodeId>,
+    log: &mut dyn FnMut(String),
+) -> Result<Solution, String> {
     let n = g.wires.len();
     let pos: Vec<(i32, i32)> =
         g.wires.iter().map(|w| (w.cell.col.to_idx() as i32, w.cell.row.to_idx() as i32)).collect();
     // Bel input pins are leaves: no net may pass *through* another net's pin.
-    let pins: HashSet<NodeId> = nets.iter().flat_map(|r| r.sinks.iter().copied()).collect();
+    let mut pins: HashSet<NodeId> = nets.iter().flat_map(|r| r.sinks.iter().copied()).collect();
+    pins.extend(blocked.iter().copied());
     let sources: HashSet<NodeId> = nets.iter().flat_map(|r| r.sources.iter().copied()).collect();
 
     let mut occ = vec![0u16; n];

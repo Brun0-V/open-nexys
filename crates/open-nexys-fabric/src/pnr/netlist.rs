@@ -17,6 +17,8 @@ pub struct Cell {
     pub name: String,
     pub typ: String,
     pub params: BTreeMap<String, u64>,
+    /// Parameters as written by Yosys (binary strings for wide values such as `INIT_00`).
+    pub params_raw: BTreeMap<String, String>,
     pub conns: BTreeMap<String, Vec<Bit>>,
 }
 
@@ -26,6 +28,51 @@ impl Cell {
     }
     pub fn param(&self, name: &str) -> u64 {
         self.params.get(name).copied().unwrap_or(0)
+    }
+    /// All bits of a pin (empty when unconnected).
+    pub fn pins(&self, name: &str) -> Vec<Bit> {
+        self.conns.get(name).cloned().unwrap_or_default()
+    }
+    /// A parameter as bits, LSB first, `width` long (missing bits are 0).
+    pub fn param_bits(&self, name: &str, width: usize) -> Vec<bool> {
+        let mut out = vec![false; width];
+        if let Some(s) = self.params_raw.get(name) {
+            if s.chars().all(|c| matches!(c, '0' | '1' | 'x' | 'z')) {
+                for (i, c) in s.chars().rev().enumerate().take(width) {
+                    out[i] = c == '1';
+                }
+            } else if let Ok(v) = s.trim().parse::<u64>() {
+                for (i, b) in out.iter_mut().enumerate().take(64) {
+                    *b = (v >> i) & 1 == 1;
+                }
+            }
+        }
+        out
+    }
+    /// A string parameter (`"WRITE_FIRST"`), upper-cased; Yosys stores strings verbatim.
+    pub fn param_str(&self, name: &str) -> Option<String> {
+        let s = self.params_raw.get(name)?;
+        if !s.is_empty()
+            && s.chars().all(|c| matches!(c, '0' | '1' | 'x' | 'z'))
+            && s.len() >= 8
+            && s.len() % 8 == 0
+        {
+            // A string that GHDL/Yosys encoded as bits (8 per character).
+            let bytes: Vec<u8> = s
+                .as_bytes()
+                .chunks(8)
+                .map(|ch| ch.iter().fold(0u8, |a, &c| (a << 1) | (c == b'1') as u8))
+                .collect();
+            if bytes.iter().all(|b| b.is_ascii_graphic() || *b == b' ') {
+                return Some(String::from_utf8_lossy(&bytes).trim().to_ascii_uppercase());
+            }
+        }
+        Some(s.trim().to_ascii_uppercase())
+    }
+    /// A real-valued parameter (`CLKIN_PERIOD = "20.0"`).
+    pub fn param_f64(&self, name: &str) -> Option<f64> {
+        let s = self.param_str(name)?;
+        s.parse::<f64>().ok().or_else(|| self.params.get(name).map(|&v| v as f64))
     }
 }
 
@@ -125,17 +172,29 @@ pub fn parse_yosys_json(text: &str, top: Option<&str>) -> Result<Netlist, String
     if let Some(cs) = module.get("cells").and_then(Value::as_object) {
         for (name, c) in cs {
             let typ = c.get("type").and_then(Value::as_str).unwrap_or("").to_string();
-            let params = c
-                .get("parameters")
-                .and_then(Value::as_object)
+            let pobj = c.get("parameters").and_then(Value::as_object);
+            let params = pobj
                 .map(|o| o.iter().map(|(k, v)| (k.clone(), parse_param(v))).collect())
+                .unwrap_or_default();
+            let params_raw = pobj
+                .map(|o| {
+                    o.iter()
+                        .map(|(k, v)| {
+                            let s = match v {
+                                Value::String(s) => s.clone(),
+                                other => other.to_string(),
+                            };
+                            (k.clone(), s)
+                        })
+                        .collect()
+                })
                 .unwrap_or_default();
             let conns = c
                 .get("connections")
                 .and_then(Value::as_object)
                 .map(|o| o.iter().map(|(k, v)| (k.clone(), parse_bits(v))).collect())
                 .unwrap_or_default();
-            cells.push(Cell { name: name.clone(), typ, params, conns });
+            cells.push(Cell { name: name.clone(), typ, params, params_raw, conns });
         }
     }
 

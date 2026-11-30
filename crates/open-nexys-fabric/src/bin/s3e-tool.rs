@@ -6,6 +6,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.get(1).map(String::as_str) == Some("compare") {
         return compare(&args[2..]);
     }
+    if args.get(1).map(String::as_str) == Some("nlsim") {
+        // s3e-tool nlsim NETLIST.json CYCLES STIM_OUT TRACE_OUT: simulate the netlist with
+        // random inputs (all inputs except `clk`); writes the stimulus and the outputs, one
+        // line per cycle, for comparison with other simulators.
+        use open_nexys_fabric::pnr::netlist::{PortDir, parse_yosys_json};
+        let json = std::fs::read_to_string(&args[2])?;
+        let cycles: usize = args[3].parse()?;
+        let nl = parse_yosys_json(&json, None)?;
+        let inputs: Vec<String> = nl
+            .ports
+            .iter()
+            .filter(|p| p.dir != PortDir::Output && p.name != "clk")
+            .map(|p| p.name.clone())
+            .collect();
+        let outputs: Vec<String> =
+            nl.ports.iter().filter(|p| p.dir != PortDir::Input).map(|p| p.name.clone()).collect();
+        let mut seed = 0x1234_5678_9abc_def1u64;
+        let stim: Vec<Vec<bool>> = (0..cycles)
+            .map(|_| {
+                inputs
+                    .iter()
+                    .map(|_| {
+                        seed ^= seed << 13;
+                        seed ^= seed >> 7;
+                        seed ^= seed << 17;
+                        seed % 4 == 0
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut sim = open_nexys_fabric::pnr::sim::NetlistSim::new(&nl)?;
+        let trace = sim.run(&inputs, &outputs, &[], cycles, &stim);
+        let mut st = format!("// inputs: {}\n", inputs.join(" "));
+        for row in &stim {
+            st.extend(row.iter().map(|&b| if b { '1' } else { '0' }));
+            st.push('\n');
+        }
+        std::fs::write(&args[4], st)?;
+        let mut tr = format!("// outputs: {}\n", outputs.join(" "));
+        for (outs, _) in &trace {
+            tr.extend(outs.iter().map(|o| o.to_string()));
+            tr.push('\n');
+        }
+        std::fs::write(&args[5], tr)?;
+        return Ok(());
+    }
     if args.get(1).map(String::as_str) == Some("pnr") {
         // s3e-tool pnr NETLIST.json FILE.ucf OUT.bit
         let json = std::fs::read_to_string(&args[2])?;
@@ -27,6 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &pins,
             &open_nexys_fabric::pnr::Options {
                 startup_jtag: std::env::var("CCLK").is_err(),
+                device: std::env::var("DEVICE").unwrap_or_else(|_| "xc3s500e".into()),
                 sim_cycles: std::env::var("SIM").ok().and_then(|v| v.parse().ok()).unwrap_or(3000),
                 ..Default::default()
             },

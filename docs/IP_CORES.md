@@ -36,8 +36,8 @@ Not every frequency can be generated exactly from a 50 MHz input. Open Nexys sel
 
 The supported output frequency range is 5 to 311 MHz.
 
-> [!IMPORTANT]
-> Clock generators require **Xilinx ISE**. They are not supported by the experimental open-source flow.
+> [!NOTE]
+> Both toolchains build clock generators. With the open-source flow, the timing estimate takes the DCM's output frequency into account.
 
 ## Block RAM and ROM
 
@@ -95,4 +95,4 @@ Supported formats:
 | `.hex`, `.mem`, `.txt` | One hexadecimal word per line. Lines can contain `//` or `#` comments. |
 
 > [!NOTE]
-> Large memories require **ISE** to use the FPGA's dedicated block RAM resources. The experimental open-source flow implements memories using logic instead, so only small memories (a few hundred bytes) are practical.
+> Both toolchains place these memories in the FPGA's block RAM, including their initial contents.

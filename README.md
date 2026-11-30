@@ -61,19 +61,17 @@ Download the latest version from the [releases page](https://github.com/Brun0-V/
 
 Open Nexys relies on external tools to synthesize, place, route, and generate the bitstream. Choose one of the following toolchains:
 
-| | **Xilinx ISE 14.7 WebPACK** (recommended) | **Open-source toolchain** (experimental) |
+| | **Open-source toolchain** (default) | **Xilinx ISE 14.7 WebPACK** |
 |---|---|---|
-| What it is | The official Xilinx toolchain, available for free | GHDL + Yosys, with Open Nexys' own place-and-route implementation |
-| Download size | ~6 GB | ~1 GB |
-| Supported designs | All Nexys 2 designs | Simple designs: logic, counters, small ROMs. No DCMs, block RAM, or timing analysis. |
-| Additional features | Includes the USB programming driver on Windows | No additional features; see [programming the board](docs/PROGRAMMING.md) |
-| Installation guide | [Installing ISE](docs/INSTALL_ISE.md) | [The open-source flow](docs/OPEN_FLOW.md) |
-
-> [!TIP]
-> If you're unsure which toolchain to use, start with ISE 14.7. It supports the full range of Nexys 2 designs and, on Windows, also installs the USB programming driver.
+| What it is | GHDL + Yosys, with Open Nexys' own place-and-route implementation | The official Xilinx toolchain, available for free |
+| Download size | ~1 GB | ~6 GB |
+| Supported designs | Logic, counters and adders, LUT RAM, block RAM and ROMs, multipliers, DCM clock generators, tristate and `inout` pins, IO standards | All Nexys 2 designs |
+| Timing check | Estimated from the data sheet | Exact |
+| Additional features | No additional features; see [programming the board](docs/PROGRAMMING.md) | Includes the USB programming driver on Windows |
+| Installation guide | [The open-source flow](docs/OPEN_FLOW.md) | [Installing ISE](docs/INSTALL_ISE.md) |
 
 > [!NOTE]
-> The open-source toolchain is experimental and currently supports only a subset of FPGA features. Check its [guide](docs/OPEN_FLOW.md) before using it for a design.
+> The open-source toolchain is the default. Its timing numbers are estimates, and its newer features (block RAM, multipliers, DCMs, LUT RAM, carry chains, tristate pins) pass the flow's self-check and simulation but have not yet been tested on a real board; see [validation](docs/OPEN_FLOW.md#5-validation). For designs with tight timing, or if something behaves differently on the board, build with ISE (`--backend ise`).
 
 ### Step 3: Verify your setup
 
@@ -88,8 +86,7 @@ open-nexys doctor
 A successful check looks something like this:
 
 ```text
-[ok] Xilinx ISE 14.7 (ise): ISE 14.7 at C:\Xilinx\14.7\ISE_DS\ISE
-     license: C:\.Xilinx\Xilinx.lic
+[ok] Open source (open): GHDL + Yosys at C:\oss-cad-suite\bin\yosys.exe
 [ok] programmer Digilent Adept: C:\WINDOWS\System32\djtg.dll
 ```
 
@@ -111,7 +108,7 @@ The [examples/blinky](examples/blinky) folder contains a complete project you ca
 1. Add your `.vhd` and `.ucf` files by dragging them into the window, or use *Add HDL files…* and *Choose .ucf…*.
 2. Select your board: **Nexys 2 500K** or **1200K**. The FPGA chip marking identifies which version you have: XC3S500E or XC3S1200E.
 3. Fix any issues reported under *Checks*.
-4. Click **▶ Build bitstream**. With ISE, a simple design typically takes 20 seconds to a minute to build.
+4. Click **▶ Build bitstream**. A simple design typically takes about 20 seconds to build (a minute or more with ISE).
 5. Connect the board, switch it on, and click **⚡ Program FPGA**.
 
 Use *File → Save project* to save your file list and settings to a `nexys.toml` file. You can then reopen the project without having to add your files again.
@@ -162,7 +159,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 | Command | Description |
 |---|---|
 | `open-nexys build` | Checks the design and generates the `.bit` file. |
-| `open-nexys check` | Checks the design without running ISE. Takes about a second. |
+| `open-nexys check` | Checks the design without running the toolchain. Takes about a second. |
 | `open-nexys program` | Programs the FPGA with the `.bit` file over USB. |
 | `open-nexys program --flash` | Writes the bitstream to flash memory so it loads at startup. |
 | `open-nexys init` | Creates a `nexys.toml` project file from the files in the folder. |
@@ -172,7 +169,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 | `open-nexys mcs design.bit` | Generates a flash image (`.mcs`) for use with other programming tools. |
 | `open-nexys info design.bit` | Displays information about the design and FPGA the bitstream was built for. |
 
-Common options include `--board 500k` or `--board 1200k`, `--top NAME` to specify the top-level entity when it cannot be determined automatically, `--backend open` to use the experimental open-source toolchain, and `-q` for quieter output.
+Common options include `--board 500k` or `--board 1200k`, `--top NAME` to specify the top-level entity when it cannot be determined automatically, `--backend ise` to use ISE instead of the open-source toolchain, and `-q` for quieter output.
 
 Run `open-nexys help build` for the full list of options.
 
@@ -195,7 +192,7 @@ package = "fg320"
 speed = "4"
 
 [build]                   # Optional
-backend = "ise"           # "open" for the experimental toolchain
+backend = "open"          # (default) or "ise"
 out_dir = "build"
 allow_unmatched_constraints = false   # true to keep a full master UCF with unused pins
 ```
@@ -215,7 +212,7 @@ error: nexys2.ucf:12: missing ';' at the end of this line (the statement on line
 warning: system_top.vhd:30: top-level port without a LOC constraint: an<3>; ISE will pick a pin at random
 ```
 
-These checks help catch mistakes in the source files and pin assignments before the build starts. When ISE itself fails, Open Nexys reports the first error and, where possible, suggests how to fix it.
+These checks help catch mistakes in the source files and pin assignments before the build starts. When a tool fails (ISE in particular), Open Nexys reports the first error and, where possible, suggests how to fix it.
 
 ---
 

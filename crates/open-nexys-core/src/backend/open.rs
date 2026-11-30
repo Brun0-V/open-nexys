@@ -8,9 +8,11 @@
 //! 3. **Self-check**: the bitstream is rebuilt from its own configuration bits and
 //!    simulated against the netlist before it is written.
 //!
-//! Current limits: LUT/flip-flop logic only (carry chains, block RAM, multipliers, DCMs
-//! are mapped to plain logic or rejected), clocks must enter on a global clock pin,
-//! LVCMOS25-style IO, and no timing analysis.
+//! Supported: logic, carry chains, LUT RAM and shift registers, block RAM, multipliers,
+//! DCMs, global clock buffers, tristate and bidirectional pins, single-ended IO standards
+//! (`IOSTANDARD`/`DRIVE`/`SLEW` from the UCF). Timing is *estimated* from the data sheet
+//! (Project Combine has no Spartan-3E speed data). Clocks must enter on a global clock
+//! pin or come from a DCM.
 
 use std::collections::HashMap;
 use std::fs;
@@ -109,24 +111,97 @@ impl OpenBackend {
 /// Port name (`led<0>`) → value.
 type PortMap = HashMap<String, String>;
 
-/// Pin and pull settings from the UCF, keyed by port name (`led<0>`).
-fn read_ucf(path: &std::path::Path) -> Result<(PortMap, PortMap), BuildError> {
+/// What the open flow takes from the UCF.
+struct UcfSettings {
+    /// Port name (`led<0>`) → pin.
+    pins: PortMap,
+    /// Port → `PULLUP` / `PULLDOWN` / `KEEPER`.
+    pulls: PortMap,
+    /// Port → IO standard, drive, slew.
+    iostd: HashMap<String, open_nexys_fabric::pnr::io::IoStd>,
+    /// Shortest `PERIOD` constraint, in ns.
+    period_ns: Option<f64>,
+}
+
+/// `PERIOD = 20 ns`, `20ns`, `50 MHz`, `TS_x = PERIOD "clk" 20 ns HIGH 50%` → ns.
+fn parse_period(text: &str) -> Option<f64> {
+    let up = text.to_ascii_uppercase();
+    let after = &up[up.find("PERIOD")? + 6..];
+    let toks: Vec<String> =
+        after.replace(['=', '"', ';'], " ").split_whitespace().map(str::to_string).collect();
+    for (i, t) in toks.iter().enumerate() {
+        let num: String = t.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        if num.is_empty() {
+            continue;
+        }
+        let v: f64 = num.parse().ok()?;
+        let unit = if t.len() > num.len() {
+            t[num.len()..].to_string()
+        } else {
+            toks.get(i + 1).cloned().unwrap_or_default()
+        };
+        return Some(match unit.as_str() {
+            "MHZ" => 1000.0 / v,
+            "KHZ" => 1.0e6 / v,
+            "PS" => v / 1000.0,
+            "US" => v * 1000.0,
+            _ => v,
+        });
+    }
+    None
+}
+
+fn read_ucf(path: &std::path::Path) -> Result<UcfSettings, BuildError> {
     let text = fs::read(path).map_err(|e| BuildError::io(format!("reading {}", path.display()), e))?;
     let (file, _) = ucf::parse(&String::from_utf8_lossy(&text));
-    let mut pins = HashMap::new();
-    let mut pulls = HashMap::new();
-    for net in file.nets() {
-        let name = net.name.replace(['(', '['], "<").replace([')', ']'], ">");
-        if let Some(loc) = net.loc() {
-            pins.insert(name.clone(), loc.to_string());
+    let mut out =
+        UcfSettings { pins: HashMap::new(), pulls: HashMap::new(), iostd: HashMap::new(), period_ns: None };
+    let shortest = |p: Option<f64>, out: &mut UcfSettings| {
+        if let Some(p) = p.filter(|p| *p > 0.0) {
+            out.period_ns = Some(out.period_ns.map_or(p, |q: f64| q.min(p)));
         }
-        for a in &net.attrs {
-            if matches!(a.key.as_str(), "PULLUP" | "PULLDOWN" | "KEEPER") {
-                pulls.insert(name.clone(), a.key.clone());
+    };
+    for st in &file.statements {
+        if let ucf::Statement::Other { text, .. } = st {
+            if text.to_ascii_uppercase().starts_with("TIMESPEC") {
+                shortest(parse_period(text), &mut out);
             }
         }
     }
-    Ok((pins, pulls))
+    for net in file.nets() {
+        let name = net.name.replace(['(', '['], "<").replace([')', ']'], ">");
+        if let Some(loc) = net.loc() {
+            out.pins.insert(name.clone(), loc.to_string());
+        }
+        let mut std = open_nexys_fabric::pnr::io::IoStd::default();
+        let mut has_std = false;
+        for a in &net.attrs {
+            let v = a.value.as_deref().unwrap_or("").trim().to_ascii_uppercase();
+            match a.key.as_str() {
+                "PULLUP" | "PULLDOWN" | "KEEPER" => {
+                    out.pulls.insert(name.clone(), a.key.clone());
+                }
+                "IOSTANDARD" => {
+                    std.standard = v;
+                    has_std = true;
+                }
+                "DRIVE" => {
+                    std.drive = v.parse().ok();
+                    has_std = true;
+                }
+                "SLEW" => {
+                    std.fast = v == "FAST";
+                    has_std = true;
+                }
+                "PERIOD" => shortest(parse_period(&format!("PERIOD {v}")), &mut out),
+                _ => {}
+            }
+        }
+        if has_std {
+            out.iostd.insert(name, std);
+        }
+    }
+    Ok(out)
 }
 
 impl Backend for OpenBackend {
@@ -185,7 +260,7 @@ impl Backend for OpenBackend {
                     .into(),
             ),
         }
-        details.push("place & route + bitstream: built in (experimental; no timing analysis)".into());
+        details.push("place & route + bitstream: built in (timing is estimated from the data sheet)".into());
         ToolchainStatus {
             ok: frontend.is_some(),
             summary: format!("GHDL + Yosys at {}", yosys.display()),
@@ -323,10 +398,12 @@ impl Backend for OpenBackend {
             }
             None => {}
         }
-        // Only primitives the open place & route understands: plain LUTs and flip-flops.
+        // Wide-LUT muxes (MUXF5..8) are not placed yet; Yosys builds them from LUTs instead.
+        // The library's simulation models are dropped from the netlist (they make it ~100x
+        // larger and are not needed).
         script.push_str(&format!(
-            "synth_xilinx -family {family} -top {top} -flatten -nocarry -nowidelut -nobram -nolutram -nosrl -nodsp\n\
-             stat\nwrite_json {top}.json\n"
+            "synth_xilinx -family {family} -top {top} -flatten -nowidelut -nosrl\n\
+             stat\ndelete =A:blackbox =A:whitebox\nwrite_json {top}.json\n"
         ));
         fs::write(work.join("synth.ys"), &script).map_err(|e| BuildError::io("writing synth.ys", e))?;
         let mut cmd = tool_command(&yosys);
@@ -361,7 +438,7 @@ impl Backend for OpenBackend {
         events(BuildEvent::StageStarted { name: stage, index: 1, total: STAGES });
         let json = fs::read_to_string(work.join(format!("{top}.json")))
             .map_err(|e| BuildError::io("reading the synthesized netlist", e))?;
-        let (pins, pulls) = read_ucf(&ucf_path)?;
+        let ucf = read_ucf(&ucf_path)?;
         let fabric = open_nexys_fabric::Fabric::load()
             .map_err(|e| BuildError::NotImplemented(format!("device database: {e}")))?;
         let opts = open_nexys_fabric::pnr::Options {
@@ -371,10 +448,12 @@ impl Backend for OpenBackend {
             seed: 1,
             design_name: format!("{top}.ncd"),
             sim_cycles: SELF_CHECK_CYCLES,
-            pulls,
+            pulls: ucf.pulls,
+            iostd: ucf.iostd,
+            clock_period_ns: ucf.period_ns,
         };
         let mut log = |line: String| events(BuildEvent::Output { line, kind: LineKind::Normal });
-        let result = open_nexys_fabric::pnr::run(&fabric, &json, Some(top), &pins, &opts, &mut log);
+        let result = open_nexys_fabric::pnr::run(&fabric, &json, Some(top), &ucf.pins, &opts, &mut log);
         let out = match result {
             Ok(o) => o,
             Err(msg) => {
@@ -392,20 +471,45 @@ impl Backend for OpenBackend {
         fs::write(&output, &out.bit)
             .map_err(|e| BuildError::io(format!("writing {}", output.display()), e))?;
         let s = out.summary;
+        let total_slices =
+            if project.device.part.eq_ignore_ascii_case("xc3s1200e") { "8,672" } else { "4,656" };
+        let mut utilization = vec![
+            ("Slices".into(), format!("{} out of {total_slices}", s.slices)),
+            ("4-input LUTs".into(), s.luts.to_string()),
+            ("Flip-flops".into(), s.ffs.to_string()),
+            ("IOs".into(), s.ios.to_string()),
+        ];
+        for (n, label) in [
+            (s.brams, "Block RAMs"),
+            (s.mults, "Multipliers"),
+            (s.dcms, "DCMs"),
+            (s.bufgs, "Global clock buffers"),
+        ] {
+            if n > 0 {
+                utilization.push((label.into(), n.to_string()));
+            }
+        }
+        utilization.push(("Routed nets".into(), s.nets.to_string()));
+        let (timing_met, max_frequency) = match &s.timing {
+            Some(t) => (Some(t.met()), Some(format!("about {:.0} MHz, estimated", t.fmax_mhz))),
+            None => (None, None),
+        };
         Ok(BuildOutcome {
             bitstream: output,
-            summary: BuildSummary {
-                warnings,
-                utilization: vec![
-                    ("Slices".into(), format!("{} out of 4,656", s.slices)),
-                    ("4-input LUTs".into(), s.luts.to_string()),
-                    ("Flip-flops".into(), s.ffs.to_string()),
-                    ("IOs".into(), s.ios.to_string()),
-                    ("Routed nets".into(), s.nets.to_string()),
-                ],
-                timing_met: None,
-                max_frequency: None,
-            },
+            summary: BuildSummary { warnings, utilization, timing_met, max_frequency },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_period;
+
+    #[test]
+    fn periods() {
+        assert_eq!(parse_period("TIMESPEC \"TS_clk\" = PERIOD \"clk\" 20 ns HIGH 50%"), Some(20.0));
+        assert_eq!(parse_period("PERIOD 20ns"), Some(20.0));
+        assert_eq!(parse_period("PERIOD 50 MHz"), Some(20.0));
+        assert_eq!(parse_period("TIMESPEC TS_x = PERIOD clk_grp 8000 ps"), Some(8.0));
     }
 }

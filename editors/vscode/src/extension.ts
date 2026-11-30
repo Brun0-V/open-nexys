@@ -652,8 +652,8 @@ async function selectBackend(): Promise<void> {
   const pick = await vscode.window.showQuickPick(
     [
       { label: "Project setting", description: "use `backend` from nexys.toml", value: "project" },
+      { label: "Open source", description: "GHDL + Yosys + Open Nexys place & route (default)", value: "open" },
       { label: "Xilinx ISE 14.7", description: "needs ISE WebPACK installed", value: "ise" },
-      { label: "Open source", description: "GHDL + Yosys + Open Nexys place & route (experimental)", value: "open" },
     ],
     { title: "Open Nexys toolchain" },
   );

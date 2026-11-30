@@ -66,6 +66,7 @@ fn project(dir: &Path) -> Project {
     let mut p = Project::new(dir);
     p.sources = vec![dir.join("blinky.vhd")];
     p.constraints = Some(dir.join("nexys2.ucf"));
+    p.build.backend = open_nexys_core::BackendKind::Ise;
     p.build.startup_clk = StartupClk::Cclk;
     p.build.output = Some(dir.join("out/blinky.bit"));
     p

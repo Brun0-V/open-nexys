@@ -855,7 +855,11 @@ impl App {
                         );
                     }
                     Some(false) => {
-                        ui.label(RichText::new("Timing NOT met; see the .twr report").color(RED));
+                        let msg = match &s.max_frequency {
+                            Some(f) if f.contains("estimated") => format!("Timing NOT met (max {f})"),
+                            _ => "Timing NOT met; see the .twr report".to_string(),
+                        };
+                        ui.label(RichText::new(msg).color(RED));
                     }
                     None => {}
                 }

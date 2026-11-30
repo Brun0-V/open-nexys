@@ -1,11 +1,11 @@
 # Building Without ISE: The Open-Source Flow
 
-Xilinx ISE is a roughly 6 GB download from 2013. Open Nexys also supports an experimental build flow based entirely on open-source tools.
+Xilinx ISE is a roughly 6 GB download from 2013. Open Nexys builds bitstreams with open-source tools only, and this is the default backend.
 
-The flow uses [GHDL](https://github.com/ghdl/ghdl) to analyze VHDL, [Yosys](https://github.com/YosysHQ/yosys) to synthesize the design, and Open Nexys to place and route the resulting logic and generate the `.bit` file.
+The flow uses [GHDL](https://github.com/ghdl/ghdl) to analyze VHDL, [Yosys](https://github.com/YosysHQ/yosys) to synthesize the design, and Open Nexys to place and route the resulting logic, estimate its timing, and generate the `.bit` file.
 
 > [!WARNING]
-> The open-source flow is experimental. It has been tested on real hardware, but currently supports only simpler designs. Check the [supported features](#supported-features) before choosing this backend. For designs that require unsupported FPGA resources, use ISE.
+> Logic-only designs built with this flow have been tested on real hardware. The newer features (carry chains, LUT RAM, block RAM, multipliers, DCMs, tristate and `inout` pins, IO standards) pass the flow's self-check and simulation but have not been tested on a real board yet, and timing is only estimated. See [supported features](#4-supported-features) and [validation](#5-validation). ISE remains available with `--backend ise`.
 
 ## 1. Install the toolchain
 
@@ -47,51 +47,60 @@ open-nexys doctor
 The output should include:
 
 ```text
-[ok] Open source (experimental)
+[ok] Open source
 ```
 
 If the toolchain is not detected, check that the required `bin` directories are on your `PATH` and open a new terminal.
 
 ## 3. Select the open-source backend
 
-Choose the backend according to how you use Open Nexys:
+The open-source backend is the default, so `open-nexys build`, *Build* in the graphical interface, and the VS Code build command use it.
 
-- **Graphical interface:** set *Toolchain* to **Open source (experimental)**.
-- **Command line:** pass `--backend open` to the build command:
+Projects saved by older versions contain `backend = "ise"` in `nexys.toml`. To switch them:
 
-  ```sh
-  open-nexys build --backend open
-  ```
-
-  Alternatively, set `backend = "open"` in the `[build]` section of `nexys.toml`.
+- **Graphical interface:** set *Toolchain* to **Open source**.
+- **Command line:** pass `--backend open`, or set `backend = "open"` in the `[build]` section of `nexys.toml`.
 - **VS Code:** use *Open Nexys: Select Toolchain* → *Open source*.
 
-Builds typically take a few seconds. Programming the board works the same way as with ISE.
+Builds typically take a few seconds to a minute. Programming the board works the same way as with ISE.
 
 ## 4. Supported features
 
-The open-source flow supports a subset of the Spartan-3E features.
-
 | Support | Feature | Notes |
 |---|---|---|
-| <span>✅</span> | Logic, counters, state machines, 7-segment displays, switches, buttons, and LEDs | |
-| <span>✅</span> | One or more clocks connected to clock pins | The Nexys 2's 50 MHz clock is on pin B8. |
-| <span>✅</span> | `PULLUP` and `PULLDOWN` in the UCF | |
-| <span>✅</span> | Small memories and ROMs implemented using logic | A few hundred bytes at most. |
-| <span>❌</span> | Clock generators (DCMs, `open-nexys ip dcm`) | `check` reports this limitation. Use ISE instead. |
-| <span>❌</span> | Block RAM, multipliers, and large memories | Use ISE instead. |
-| <span>❌</span> | Bidirectional (`inout`) pins | Use ISE instead. |
-| <span>❌</span> | Timing analysis | The flow does not verify that a design meets its timing requirements. It is suitable for LEDs, buttons, UART, PS/2, and LCD projects. Use ISE for designs that push the 50 MHz clock. |
-| <span>⚠️</span> | Nexys 2 1200K | Expected to work, but has not yet been tested on a physical board. |
+| <span>✅</span> | Logic, state machines, 7-segment displays, switches, buttons, and LEDs | |
+| <span>✅</span> | Counters and adders on the fast carry chain | |
+| <span>✅</span> | Block RAM and ROM | Inferred, from `open-nexys ip mem`, or `RAMB16_S*` instances. All widths, single and dual port, initial contents, all three write modes. |
+| <span>✅</span> | Small memories in LUT RAM | 16, 32, and 64 deep (single port), 16 deep (dual port), `SRL16`/`SRL16E` shift registers. |
+| <span>✅</span> | 18×18 multipliers | `*` in VHDL, `MULT18X18`, `MULT18X18S`, `MULT18X18SIO` with input and output registers. |
+| <span>✅</span> | Clock generators (DCMs, `open-nexys ip dcm`, `DCM_SP`) | The CLKFX synthesizer; CLK0, CLK2X, and CLKDV with feedback. |
+| <span>✅</span> | Clocks on a global clock pin or from a DCM | The Nexys 2's 50 MHz clock is on pin B8. |
+| <span>✅</span> | Tristate outputs and bidirectional (`inout`) pins | |
+| <span>✅</span> | `IOSTANDARD`, `DRIVE`, `SLEW`, `PULLUP`, `PULLDOWN`, and `KEEPER` in the UCF | LVTTL and LVCMOS33/25/18/15/12. Wildcards such as `NET "led<*>"` work. |
+| <span>⚠️</span> | Timing analysis | Estimated; see [timing](#timing). |
+| <span>❌</span> | DCM phase shift and dynamic reconfiguration, multiplier cascade, `MUXF5`–`MUXF8` primitives, differential IO standards | Use ISE instead. |
+| <span>⚠️</span> | Nexys 2 1200K | Builds and passes the same checks, but has not yet been tested on a physical board. |
 
 If a design requires an unsupported feature, the build stops and reports the reason.
+
+### Timing
+
+Every build prints an estimate of the longest path between two flip-flops (or block RAMs, multipliers, and so on) and the clock frequency it allows. It compares the estimate with the clock: the `PERIOD` in the UCF, or the board's 50 MHz if there is none, adjusted for DCM outputs.
+
+```text
+timing (estimated): longest register-to-register path 7.8 ns (12 logic levels, 3.1 ns routing) -> about 128 MHz; clock 75 MHz: met
+```
+
+Logic delays come from Xilinx's public data sheet (DS312). Xilinx does not publish routing delays (they exist only inside ISE), so those are estimated per wire type. Treat the result as a guide: a comfortable margin is fine; close to the limit, check the design with ISE.
 
 ## 5. Validation
 
 The open-source flow performs a self-check before saving each bitstream.
 
-- The generated bitstream is decoded back into a circuit and simulated alongside the original design. If the two disagree, the build fails rather than producing an unchecked file.
-- Bitstreams generated by this flow have also been tested on a real Nexys 2 500K. The FPGA's pins were read back over JTAG while testing switches and LEDs, a counter, a four-digit 7-segment display, an LFSR, and a ROM. All tested designs behaved as expected.
+- The generated bitstream is decoded back into a circuit and simulated alongside the original design for 2,000 cycles of random inputs, comparing every output and every flip-flop. If the two disagree, the build fails rather than producing an unchecked file.
+- The simulator of the original design was itself compared with Yosys' Xilinx simulation models (under Icarus Verilog) on designs using every supported primitive except block RAM, for which Yosys has no model.
+- Bitstreams generated by the earlier, logic-only version of this flow have been tested on a real Nexys 2 500K. The FPGA's pins were read back over JTAG while testing switches and LEDs, a counter, a four-digit 7-segment display, an LFSR, and a ROM. All tested designs behaved as expected. For logic-only designs, the current flow writes the same kinds of settings.
+- The newer features follow Project Combine's description of the chip and pass the checks above, but **have not yet been tested on a real board**.
 
 Reports from additional designs, especially on the Nexys 2 1200K, are welcome. Please [open an issue](https://github.com/Brun0-V/open-nexys/issues) with your results.
 

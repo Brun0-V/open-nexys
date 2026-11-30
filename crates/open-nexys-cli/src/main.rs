@@ -477,6 +477,11 @@ fn cmd_build(args: BuildArgs) -> Result<ExitCode, String> {
                     "  {GREEN}timing met{GREEN:#}{}",
                     f.as_ref().map(|f| format!(" (max {f})")).unwrap_or_default()
                 ),
+                (Some(false), Some(f)) if f.contains("estimated") => {
+                    println!(
+                        "  {RED}timing NOT met{RED:#} (max {f}): the design may not run at its clock speed"
+                    )
+                }
                 (Some(false), _) => println!("  {RED}timing NOT met{RED:#}: see the .twr report"),
                 (None, _) => {}
             }

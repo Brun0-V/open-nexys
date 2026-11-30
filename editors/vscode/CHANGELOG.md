@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+Released together with `open-nexys` 0.6.0, whose open-source flow is now the default and
+handles carry chains, LUT RAM, block RAM, multipliers, DCMs, tristate/`inout` pins and IO
+standards, with an estimated timing check. In the extension: *Select Toolchain* lists the
+open-source tools first, and the `openNexys.backend` descriptions match the new default.
+
 ## 0.5.1
 
 First release on the VS Code Marketplace, published automatically by the release workflow.

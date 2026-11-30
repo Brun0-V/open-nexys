@@ -17,10 +17,10 @@ VS Code. Mistakes in your VHDL and `.ucf` files are underlined as you save.
 2. **Let it download the Open Nexys tool.** The first time you use it, it offers to download
    the `open-nexys` command-line tool for you. Say yes. (Already have it? It's found on
    your `PATH`.)
-3. **Install a toolchain**, if you haven't: Xilinx ISE 14.7
-   ([guide](https://github.com/Brun0-V/open-nexys/blob/main/docs/INSTALL_ISE.md)) or the
-   open-source tools
-   ([guide](https://github.com/Brun0-V/open-nexys/blob/main/docs/OPEN_FLOW.md)).
+3. **Install a toolchain**, if you haven't: the open-source tools, which are the default
+   ([guide](https://github.com/Brun0-V/open-nexys/blob/main/docs/OPEN_FLOW.md)), or
+   Xilinx ISE 14.7
+   ([guide](https://github.com/Brun0-V/open-nexys/blob/main/docs/INSTALL_ISE.md)).
 4. Run **Open Nexys: Show Toolchain Status** from the Command Palette
    (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) to check that everything is found.
 
@@ -70,7 +70,7 @@ For code completion and *Go to Definition* in VHDL, add a VHDL extension such as
 
 | Setting | Default | |
 |---|---|---|
-| `openNexys.backend` | `project` | `ise`, `open`, or whatever `nexys.toml` says |
+| `openNexys.backend` | `project` | `open`, `ise`, or whatever `nexys.toml` says (open source if it says nothing) |
 | `openNexys.isePath` | (empty) | the ISE folder, if it isn't found automatically |
 | `openNexys.checkOnSave` | `true` | run the checks every time you save |
 | `openNexys.cliPath` | (empty) | where `open-nexys` is; empty means `PATH`, then the downloaded copy |

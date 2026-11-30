@@ -1,9 +1,11 @@
-//! Simulated-annealing placement of slices onto CLB sites, minimising the
-//! half-perimeter wirelength of all nets. IO pads are fixed by the constraints.
+//! Simulated-annealing placement, minimising the half-perimeter wirelength of all nets.
+//!
+//! Items are placed in [`Unit`]s: a carry chain or a 64-deep LUT RAM moves as one block
+//! with fixed relative positions. IO pads are fixed by the constraints.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use super::pack::{NetId, Packed};
+use super::pack::{ItemKind, NetId, Packed, Sig, Unit};
 
 /// Small deterministic PRNG (xorshift64*), so builds are reproducible.
 pub struct Rng(u64);
@@ -26,52 +28,64 @@ impl Rng {
     }
 }
 
+/// A placement site. Slots 0..=3 are the slices of a CLB, 4 a block RAM, 5 a multiplier.
+#[derive(Debug, Clone, Copy)]
+pub struct Site {
+    pub x: i32,
+    pub y: i32,
+    pub slot: u8,
+    /// SLICEM (LUT RAM capable).
+    pub m: bool,
+}
+
 /// A net for placement: movable items on it, plus fixed (x, y) positions.
 pub type PlaceNet = (Vec<usize>, Vec<(i32, i32)>);
 
-/// A placement problem in abstract (x, y) coordinates.
-pub struct Problem {
-    /// Site positions.
-    pub sites: Vec<(i32, i32)>,
-    /// Number of movable items (slices).
-    pub items: usize,
-    /// Each net: movable items + fixed positions on it.
+pub struct Problem<'a> {
+    pub sites: Vec<Site>,
+    pub units: &'a [Unit],
+    /// Per item: must sit on a SLICEM.
+    pub needs_m: Vec<bool>,
     pub nets: Vec<PlaceNet>,
 }
 
-pub fn nets_of(packed: &Packed, io_pos: &HashMap<String, (i32, i32)>) -> Vec<PlaceNet> {
-    let clock_nets: Vec<NetId> = packed.clocks.iter().map(|c| c.net).collect();
+pub fn nets_of(
+    packed: &Packed,
+    io_pos: &HashMap<String, (i32, i32)>,
+    global: &HashSet<NetId>,
+) -> Vec<PlaceNet> {
     let mut nets: HashMap<NetId, PlaceNet> = HashMap::new();
-    for (i, s) in packed.slices.iter().enumerate() {
-        let mut add = |n: NetId| {
-            if !clock_nets.contains(&n) {
-                let e = nets.entry(n).or_default();
-                if !e.0.contains(&i) {
-                    e.0.push(i);
-                }
-            }
-        };
-        if let Some(c) = s.ctrl {
-            c.ce.map(&mut add);
-            c.sr.map(&mut add);
+    for (i, it) in packed.items.iter().enumerate() {
+        if matches!(it.kind, ItemKind::Dcm | ItemKind::Bufg) {
+            continue;
         }
-        for h in s.halves.iter().flatten() {
-            if let Some(l) = &h.lut {
-                l.pins.iter().flatten().for_each(|&n| add(n));
-                add(l.out);
+        let ins = it.inputs.iter().filter_map(|(_, s)| s.net());
+        let outs = it.outputs.iter().map(|(_, n)| *n);
+        for n in ins.chain(outs) {
+            if global.contains(&n) {
+                continue;
             }
-            if let Some(f) = &h.ff {
-                f.d.map(&mut add);
-                add(f.q);
+            let e = nets.entry(n).or_default();
+            if !e.0.contains(&i) {
+                e.0.push(i);
             }
         }
     }
     for io in &packed.ios {
         if let Some(&pos) = io_pos.get(&io.port) {
-            nets.entry(io.net).or_default().1.push(pos);
+            for s in [io.net, io.t].into_iter().flatten() {
+                if let Sig::Net(n) = s {
+                    if !global.contains(&n) {
+                        nets.entry(n).or_default().1.push(pos);
+                    }
+                }
+            }
+            if let Some(n) = io.input {
+                nets.entry(n).or_default().1.push(pos);
+            }
         }
     }
-    let mut v: Vec<_> = nets.into_values().filter(|(m, f)| m.len() + f.len() >= 2).collect();
+    let mut v: Vec<_> = nets.into_values().filter(|(m, f)| m.len() + f.len() >= 2 && !m.is_empty()).collect();
     v.sort();
     v
 }
@@ -86,13 +100,66 @@ fn hpwl(net: &PlaceNet, pos: &[(i32, i32)]) -> i64 {
     ((xs.1 - xs.0) + (ys.1 - ys.0)) as i64
 }
 
-/// Returns the site index of every item.
-pub fn anneal(prob: &Problem, seed: u64) -> Result<Vec<usize>, String> {
-    let n = prob.items;
-    if n > prob.sites.len() {
-        return Err(format!("design needs {n} slices but the device has {}", prob.sites.len()));
+struct State<'a> {
+    prob: &'a Problem<'a>,
+    site_at: HashMap<(i32, i32, u8), usize>,
+    /// Unit occupying each site (members and reserved sites).
+    occ: Vec<Option<usize>>,
+    /// Per unit: anchor (x, y, base) and the sites it holds (members first, then reserve).
+    anchor: Vec<Option<(i32, i32, u8)>>,
+    held: Vec<Vec<usize>>,
+}
+
+impl State<'_> {
+    /// Sites for unit `u` anchored at (x, y, base), if they exist and suit the members.
+    fn sites_for(&self, u: usize, x: i32, y: i32, base: u8) -> Option<Vec<usize>> {
+        let unit = &self.prob.units[u];
+        let mut out = Vec::with_capacity(unit.members.len() + unit.reserve.len());
+        for &(item, dy, off) in &unit.members {
+            let s = *self.site_at.get(&(x, y + dy, base + off))?;
+            if self.prob.needs_m[item] && !self.prob.sites[s].m {
+                return None;
+            }
+            out.push(s);
+        }
+        for &(dy, off) in &unit.reserve {
+            out.push(*self.site_at.get(&(x, y + dy, base + off))?);
+        }
+        Some(out)
     }
+
+    fn is_single(&self, u: usize) -> bool {
+        let unit = &self.prob.units[u];
+        unit.members.len() == 1 && unit.reserve.is_empty()
+    }
+}
+
+/// Returns the site index of every item (`usize::MAX` for items not in any unit).
+pub fn anneal(prob: &Problem, n_items: usize, seed: u64) -> Result<Vec<usize>, String> {
     let mut rng = Rng::new(seed);
+    let mut st = State {
+        prob,
+        site_at: prob.sites.iter().enumerate().map(|(i, s)| ((s.x, s.y, s.slot), i)).collect(),
+        occ: vec![None; prob.sites.len()],
+        anchor: vec![None; prob.units.len()],
+        held: vec![Vec::new(); prob.units.len()],
+    };
+
+    // Capacity checks with readable messages.
+    let need_slices: usize =
+        prob.units.iter().filter(|u| u.bases.iter().all(|&b| b < 4)).map(|u| u.members.len()).sum();
+    let have_slices = prob.sites.iter().filter(|s| s.slot < 4).count();
+    if need_slices > have_slices {
+        return Err(format!("design needs {need_slices} slices but the device has {have_slices}"));
+    }
+    for (slot, what) in [(4u8, "block RAMs"), (5u8, "multipliers")] {
+        let need = prob.units.iter().filter(|u| u.bases == [slot]).count();
+        let have = prob.sites.iter().filter(|s| s.slot == slot).count();
+        if need > have {
+            return Err(format!("design needs {need} {what} but the device has {have}"));
+        }
+    }
+
     // Start near the centre of gravity of the fixed IOs.
     let (mut cx, mut cy, mut k) = (0i64, 0i64, 0i64);
     for net in &prob.nets {
@@ -102,85 +169,157 @@ pub fn anneal(prob: &Problem, seed: u64) -> Result<Vec<usize>, String> {
             k += 1;
         }
     }
-    let centre = if k > 0 { ((cx / k) as i32, (cy / k) as i32) } else { (prob.sites[0].0, prob.sites[0].1) };
-    let mut order: Vec<usize> = (0..prob.sites.len()).collect();
-    order.sort_by_key(|&s| {
-        let (x, y) = prob.sites[s];
-        ((x - centre.0).abs() + (y - centre.1).abs(), s)
-    });
+    let (xmax, ymax) = prob.sites.iter().fold((0, 0), |a, s| (a.0.max(s.x), a.1.max(s.y)));
+    let centre = if k > 0 { ((cx / k) as i32, (cy / k) as i32) } else { (xmax / 2, ymax / 2) };
+    let mut cells: Vec<(i32, i32)> = prob.sites.iter().map(|s| (s.x, s.y)).collect();
+    cells.sort_by_key(|&(x, y)| ((x - centre.0).abs() + (y - centre.1).abs(), x, y));
+    cells.dedup();
 
-    let mut site_of: Vec<usize> = order[..n].to_vec();
-    let mut item_at: Vec<Option<usize>> = vec![None; prob.sites.len()];
-    for (i, &s) in site_of.iter().enumerate() {
-        item_at[s] = Some(i);
+    // Initial legal placement: big units first.
+    let mut order: Vec<usize> = (0..prob.units.len()).collect();
+    order.sort_by_key(|&u| std::cmp::Reverse(prob.units[u].members.len() + prob.units[u].reserve.len()));
+    for &u in &order {
+        let mut done = false;
+        'search: for &(x, y) in &cells {
+            for &base in &prob.units[u].bases {
+                if let Some(ss) = st.sites_for(u, x, y, base) {
+                    if ss.iter().all(|&s| st.occ[s].is_none()) {
+                        for &s in &ss {
+                            st.occ[s] = Some(u);
+                        }
+                        st.anchor[u] = Some((x, y, base));
+                        st.held[u] = ss;
+                        done = true;
+                        break 'search;
+                    }
+                }
+            }
+        }
+        if !done {
+            let what =
+                if prob.units[u].members.len() > 1 { "a carry chain or wide LUT RAM" } else { "an item" };
+            return Err(format!(
+                "no room to place {what} ({} slices); the design is too large or too fragmented",
+                prob.units[u].members.len()
+            ));
+        }
     }
-    let mut pos: Vec<(i32, i32)> = site_of.iter().map(|&s| prob.sites[s]).collect();
 
-    let mut nets_of_item: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut pos: Vec<(i32, i32)> = vec![(0, 0); n_items];
+    let mut site_of: Vec<usize> = vec![usize::MAX; n_items];
+    let set_pos = |st: &State, u: usize, pos: &mut Vec<(i32, i32)>, site_of: &mut Vec<usize>| {
+        for (k, &(item, _, _)) in prob.units[u].members.iter().enumerate() {
+            let s = st.held[u][k];
+            pos[item] = (prob.sites[s].x, prob.sites[s].y);
+            site_of[item] = s;
+        }
+    };
+    for u in 0..prob.units.len() {
+        set_pos(&st, u, &mut pos, &mut site_of);
+    }
+
+    let mut nets_of_item: Vec<Vec<usize>> = vec![Vec::new(); n_items];
     for (ni, net) in prob.nets.iter().enumerate() {
         for &i in &net.0 {
             nets_of_item[i].push(ni);
         }
     }
     let mut net_cost: Vec<i64> = prob.nets.iter().map(|net| hpwl(net, &pos)).collect();
-    if n <= 1 || prob.nets.is_empty() {
+    let n_units = prob.units.len();
+    if n_units <= 1 || prob.nets.is_empty() {
         return Ok(site_of);
     }
 
-    let (xmax, ymax) = prob.sites.iter().fold((0, 0), |a, s| (a.0.max(s.0), a.1.max(s.1)));
     let mut radius = xmax.max(ymax) as f64;
     let mut temp = 10.0f64;
-    let moves_per_temp = (n * 20).max(200);
-    let mut by_pos: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-    for (s, &p) in prob.sites.iter().enumerate() {
-        by_pos.entry(p).or_default().push(s);
-    }
+    let moves_per_temp = (n_units * 20).max(200);
 
-    for _round in 0..200 {
+    for _round in 0..250 {
         let mut accepted = 0usize;
         for _ in 0..moves_per_temp {
-            let a = rng.below(n);
-            let (ax, ay) = pos[a];
+            let u = rng.below(n_units);
+            let (ax, ay, _) = st.anchor[u].unwrap();
             let r = radius.max(1.0) as i32;
             let tx = (ax + rng.below((2 * r + 1) as usize) as i32 - r).clamp(0, xmax);
             let ty = (ay + rng.below((2 * r + 1) as usize) as i32 - r).clamp(0, ymax);
-            let Some(cands) = by_pos.get(&(tx, ty)) else { continue };
-            let target = cands[rng.below(cands.len())];
-            let src = site_of[a];
-            if target == src {
+            let bases = &prob.units[u].bases;
+            let tb = bases[rng.below(bases.len())];
+            if (tx, ty, tb) == st.anchor[u].unwrap() {
                 continue;
             }
-            let b = item_at[target];
-
-            let mut touched: Vec<usize> = nets_of_item[a].clone();
-            if let Some(b) = b {
-                touched.extend(&nets_of_item[b]);
-                touched.sort_unstable();
-                touched.dedup();
+            let Some(target) = st.sites_for(u, tx, ty, tb) else { continue };
+            let old = st.held[u].clone();
+            // Occupants of the target sites move into the corresponding old sites.
+            let mut swaps: Vec<(usize, usize)> = Vec::new(); // (unit, new site)
+            let mut ok = true;
+            for (k, &t) in target.iter().enumerate() {
+                match st.occ[t] {
+                    None => {}
+                    Some(v) if v == u => {}
+                    Some(v) => {
+                        let o = old[k];
+                        if !st.is_single(v) || target.contains(&o) {
+                            ok = false;
+                            break;
+                        }
+                        let item = prob.units[v].members[0].0;
+                        let site = prob.sites[o];
+                        if !prob.units[v].bases.contains(&site.slot) || (prob.needs_m[item] && !site.m) {
+                            ok = false;
+                            break;
+                        }
+                        swaps.push((v, o));
+                    }
+                }
             }
+            if !ok {
+                continue;
+            }
+            let mut moved_items: Vec<usize> = prob.units[u].members.iter().map(|m| m.0).collect();
+            moved_items.extend(swaps.iter().map(|&(v, _)| prob.units[v].members[0].0));
+            let mut touched: Vec<usize> =
+                moved_items.iter().flat_map(|&i| nets_of_item[i].iter().copied()).collect();
+            touched.sort_unstable();
+            touched.dedup();
             let before: i64 = touched.iter().map(|&ni| net_cost[ni]).sum();
-            pos[a] = prob.sites[target];
-            if let Some(b) = b {
-                pos[b] = prob.sites[src];
+            let saved: Vec<(usize, (i32, i32))> = moved_items.iter().map(|&i| (i, pos[i])).collect();
+            for (k, &(item, _, _)) in prob.units[u].members.iter().enumerate() {
+                pos[item] = (prob.sites[target[k]].x, prob.sites[target[k]].y);
+            }
+            for &(v, o) in &swaps {
+                pos[prob.units[v].members[0].0] = (prob.sites[o].x, prob.sites[o].y);
             }
             let after_costs: Vec<i64> = touched.iter().map(|&ni| hpwl(&prob.nets[ni], &pos)).collect();
             let after: i64 = after_costs.iter().sum();
             let delta = (after - before) as f64;
             if delta <= 0.0 || rng.unit() < (-delta / temp).exp() {
-                site_of[a] = target;
-                item_at[target] = Some(a);
-                item_at[src] = b;
-                if let Some(b) = b {
-                    site_of[b] = src;
+                for &s in &old {
+                    if st.occ[s] == Some(u) {
+                        st.occ[s] = None;
+                    }
+                }
+                for &(v, o) in &swaps {
+                    st.occ[o] = Some(v);
+                    let (_, _, _) = st.anchor[v].unwrap();
+                    st.anchor[v] = Some((prob.sites[o].x, prob.sites[o].y, prob.sites[o].slot));
+                    st.held[v] = vec![o];
+                    site_of[prob.units[v].members[0].0] = o;
+                }
+                for &t in &target {
+                    st.occ[t] = Some(u);
+                }
+                st.anchor[u] = Some((tx, ty, tb));
+                st.held[u] = target;
+                for (k, &(item, _, _)) in prob.units[u].members.iter().enumerate() {
+                    site_of[item] = st.held[u][k];
                 }
                 for (&ni, c) in touched.iter().zip(after_costs) {
                     net_cost[ni] = c;
                 }
                 accepted += 1;
             } else {
-                pos[a] = prob.sites[src];
-                if let Some(b) = b {
-                    pos[b] = prob.sites[target];
+                for (i, p) in saved {
+                    pos[i] = p;
                 }
             }
         }

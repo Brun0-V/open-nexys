@@ -81,7 +81,7 @@ On Windows, the backend also works around several issues with ISE 14.7:
 
 ## The open-source flow
 
-The experimental open-source backend uses GHDL and Yosys for synthesis, followed by Open Nexys' own implementation of the Spartan-3E place-and-route flow.
+The open-source backend (the default) uses GHDL and Yosys for synthesis, followed by Open Nexys' own implementation of the Spartan-3E place-and-route flow.
 
 ```text
 VHDL ──► GHDL + Yosys ──► netlist ──► open-nexys-fabric ──► .bit
@@ -90,11 +90,13 @@ VHDL ──► GHDL + Yosys ──► netlist ──► open-nexys-fabric ──
 
 | Stage | Tool or implementation |
 |---|---|
-| VHDL analysis and synthesis | GHDL + Yosys (`synth_xilinx -family xc3se -nocarry -nowidelut -nobram -nolutram -nosrl -nodsp`). If the Yosys GHDL plugin is unavailable, `ghdl --synth --out=verilog` feeds the result to Yosys. |
+| VHDL analysis and synthesis | GHDL + Yosys (`synth_xilinx -family xc3se -nowidelut -nosrl`). If the Yosys GHDL plugin is unavailable, `ghdl --synth --out=verilog` feeds the result to Yosys. |
 | Device model and configuration bits | Embedded [Project Combine](https://codeberg.org/prjunnamed/prjcombine) database |
-| Packing, placement, and routing | Simulated-annealing placer and negotiated-congestion router |
+| Packing | LUTs, flip-flops, carry chains, LUT RAM and SRL16, block RAM, multipliers, DCMs, global buffers, tristate and bidirectional IO (`pnr/pack.rs`, `pnr/dcm.rs`, `pnr/io.rs`) |
+| Placement and routing | Simulated-annealing placer that moves carry chains and 64-deep LUT RAMs as blocks; negotiated-congestion router |
+| Timing | Estimated on the circuit rebuilt from the bitstream (`pnr/timing.rs`). Logic delays from DS312 (`pnr/delays.rs`), routing delays estimated per wire type. |
 | Bitstream generation | Packet format implemented according to Xilinx UG332 |
-| Self-check | The generated bitstream is decoded back into gates and simulated for 2,000 cycles alongside the Yosys netlist, using random inputs. |
+| Self-check | The generated bitstream is decoded back into gates (`pnr/gatesim.rs`) and simulated for 2,000 cycles alongside the Yosys netlist (`pnr/sim.rs`), using random inputs. Every output and flip-flop is compared. |
 
 ### Validation
 
@@ -103,7 +105,9 @@ The open-source flow has been validated in several ways:
 - An ISE-built XC3S500E bitstream was decoded and re-encoded. All 283,776 bytes matched exactly, including the CRCs.
 - A three-file PS/2 keyboard and LCD project was built with both ISE and the open-source flow. `s3e-tool compare` simulated both bitstreams for 4.3 million cycles, and all 123 output changes matched cycle for cycle.
 - Five designs were tested on a real Nexys 2 500K through JTAG boundary scan: a switch inverter, a 32-bit counter, a multiplexed 7-segment display, an LFSR, and a `.coe` ROM.
-- `cargo test -p open-nexys-fabric` runs the flow against committed netlists.
+- `cargo test -p open-nexys-fabric` runs the flow against committed netlists in `tests/designs/`: `arith` (carry chains, block RAM, a multiplier), `memio` (LUT RAM, SRL16, a registered multiplier, dual-port block RAM, tristate and `inout` pins), and `clkgen` (a DCM).
+- The netlist simulator was compared with Yosys' `cells_sim.v` under Icarus Verilog. `s3e-tool nlsim` writes a random stimulus and the resulting output trace for such comparisons.
+- Carry chains, LUT RAM, block RAM, multipliers, DCMs, and tristate pins have not yet been tested on a real board.
 
 Open Nexys does not decompile or copy ISE. ISE-generated outputs are used only as test references.
 
@@ -117,7 +121,8 @@ s3e-tool decode design.bit                      # Configured features, per tile
 s3e-tool trace design.bit                       # Trace routing back from IO outputs
 s3e-tool roundtrip design.bit                   # Parse and re-encode; must be byte-identical
 s3e-tool regs design.bit                        # COR/CTL/IDCODE
-s3e-tool pnr net.json pins.ucf out.bit           # Run the open flow on a Yosys netlist
+s3e-tool pnr net.json pins.ucf out.bit           # Run the open flow on a Yosys netlist (DEVICE=xc3s1200e)
+s3e-tool nlsim net.json CYCLES stim trace        # Simulate a netlist with random inputs
 s3e-tool compare a.bit b.bit pins.ucf stim.txt CYCLES  # Simulate two bitstreams side by side
 ```
 

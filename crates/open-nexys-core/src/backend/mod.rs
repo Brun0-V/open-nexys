@@ -1,8 +1,8 @@
 //! Build backends: the part of the flow that turns a checked design into a bitstream.
 //!
+//! * [`open`] is the fully open-source flow (the default): GHDL + Yosys for synthesis,
+//!   Open Nexys' own place & route and bitstream writer.
 //! * [`ise`] drives the free Xilinx ISE 14.7 WebPACK command-line tools.
-//! * [`open`] is the experimental fully open-source flow (GHDL + Yosys today;
-//!   place & route and bitstream generation for Spartan-3E are on the roadmap).
 
 pub mod ise;
 pub mod open;
@@ -19,18 +19,18 @@ use crate::runner::CancelToken;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BackendKind {
-    #[default]
     Ise,
+    #[default]
     Open,
 }
 
 impl BackendKind {
-    pub const ALL: [BackendKind; 2] = [BackendKind::Ise, BackendKind::Open];
+    pub const ALL: [BackendKind; 2] = [BackendKind::Open, BackendKind::Ise];
 
     pub fn label(self) -> &'static str {
         match self {
             BackendKind::Ise => "Xilinx ISE 14.7",
-            BackendKind::Open => "Open source (experimental)",
+            BackendKind::Open => "Open source",
         }
     }
 }
