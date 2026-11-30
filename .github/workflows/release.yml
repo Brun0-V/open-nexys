@@ -104,3 +104,24 @@ jobs:
           files: artifacts/*
           body_path: release-notes.md
           generate_release_notes: true
+
+  # Publishes the .vsix to the VS Code Marketplace with Trusted Publishing (OIDC):
+  # no stored token. Needs a Trusted Publishing policy on the "brun0-v" publisher
+  # (marketplace.visualstudio.com/manage) for Brun0-V/open-nexys, workflow release.yml.
+  # Runs after the GitHub release so the CLI binaries the extension downloads exist.
+  marketplace:
+    needs: [publish]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: vscode
+          path: vsix
+      - run: npx --yes @vscode/vsce@latest publish --oidc --packagePath vsix/*.vsix

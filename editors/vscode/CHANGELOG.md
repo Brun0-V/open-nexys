@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+First release on the VS Code Marketplace, published automatically by the release workflow.
+No functional changes from 0.5.0.
+
 ## 0.5.0
 
 Released together with `open-nexys` 0.5.0 (faster recovery from ISE start-up hangs, full
