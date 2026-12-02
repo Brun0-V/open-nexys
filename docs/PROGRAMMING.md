@@ -50,17 +50,13 @@ The output should include:
 
 ### Linux
 
-Install either of the following:
+Nothing needs to be installed: Open Nexys has a built-in programmer for the Nexys 2. It loads a small JTAG firmware into the RAM of the board's USB chip (never into its memory chips), then programs the FPGA through it. The board shows up as `ixo.de USB-JTAG-IF` (USB ID `16c0:06ad`) until it is switched off and on again, which restores Digilent's firmware. If Digilent's [Adept 2 Runtime](https://digilent.com/reference/software/adept/start) is installed, Open Nexys uses it instead.
 
-- Digilent's [**Adept 2 Runtime**](https://digilent.com/reference/software/adept/start), available as `.deb` and `.rpm` packages.
-- **openFPGALoader**, available through your distribution's package manager or the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build).
-
-You must also allow regular users to access the board over USB.
-
-Create `/etc/udev/rules.d/52-digilent.rules` with the following contents:
+Regular users also need permission to use the board over USB. The first time you program it, Open Nexys asks for your password (through your desktop's password prompt, in the terminal, or in its own window) and installs that permission for you. To set it up by hand instead, create `/etc/udev/rules.d/52-digilent.rules` with the following contents:
 
 ```udev
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1443", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="16c0", ATTRS{idProduct}=="06ad", MODE="0666"
 ```
 
 Reload the udev rules:
@@ -78,7 +74,9 @@ Finally, unplug the board and reconnect it so the new permissions take effect.
 | `board not found` / `sees no Digilent device` | Check that the USB cable is connected and the board is powered on. Try another cable or USB port. |
 | `… is for xc3s500e, but the board has a xc3s1200e` | The bitstream was built for a different FPGA. Select the correct board in the graphical interface, or use `--board 1200k` / `--board 500k`, then rebuild. |
 | Windows: `openFPGALoader … failed to open Digilent Adept USB device` | openFPGALoader cannot access Digilent's driver. Remove `--tool openfpgaloader` and let Open Nexys use the Digilent driver directly. |
-| Linux: permission errors | Check that the udev rule above is installed and that you reconnected the board after adding it. |
+| `openFPGALoader cannot program the Nexys 2's USB port` | openFPGALoader's Digilent driver does not support the Nexys 2's USB chip, and using it leaves the board unresponsive until it is switched off and on. Remove `--tool openfpgaloader`. |
+| Linux: permission errors | Accept the password prompt, or check that both lines of the udev rule above are installed and that you reconnected the board after adding it. |
+| Adept no longer sees the board after Open Nexys programmed it | The built-in programmer's firmware is still running in the board's USB chip. Switch the board off and on again. |
 | Flash was written, but the design does not start | Set the MODE jumper to ROM and press the PROG button, or switch the board off and on again. |
 
 ## Command-line options
@@ -87,7 +85,7 @@ The programming commands support the following options:
 
 | Option | Description |
 |---|---|
-| `--tool adept` / `--tool openfpgaloader` | Select the programming tool. Open Nexys normally chooses one automatically. |
+| `--tool usb` / `--tool adept` / `--tool openfpgaloader` | Select the programming tool: the built-in programmer, Digilent's Adept runtime, or openFPGALoader (for external JTAG cables). Open Nexys normally chooses one automatically. |
 | `--device NAME` | Select a specific board when multiple Digilent devices are connected. |
 | `--cable NAME` | Select an external JTAG cable for openFPGALoader, e.g. `digilent_hs2`. |
 

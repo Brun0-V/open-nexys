@@ -125,7 +125,7 @@ struct ProgramArgs {
     /// Write the Platform Flash, so the design loads at every power-up
     #[arg(long)]
     flash: bool,
-    /// Programming tool (default: the Digilent Adept runtime if it sees a board, else openFPGALoader)
+    /// Programming tool (default: the Digilent Adept runtime if it sees a board, else the built-in USB programmer, else openFPGALoader)
     #[arg(long, value_enum)]
     tool: Option<ToolArg>,
     /// openFPGALoader cable (default digilent_adept: the board's own USB port)
@@ -144,6 +144,8 @@ struct ProgramArgs {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum ToolArg {
+    /// Built in: loads a JTAG firmware into the Nexys 2's USB chip (no driver or tool needed on Linux)
+    Usb,
     Openfpgaloader,
     Adept,
 }
@@ -243,7 +245,7 @@ struct BuildArgs {
     /// Directory for intermediate files
     #[arg(long, value_name = "DIR")]
     out_dir: Option<PathBuf>,
-    /// Start-up clock: jtag for Adept/openFPGALoader, cclk to boot from Platform Flash
+    /// Start-up clock: jtag for loading over USB, cclk to boot from Platform Flash
     #[arg(long, value_enum)]
     startup_clk: Option<StartupArg>,
     /// Only print warnings, errors and the result
@@ -550,6 +552,19 @@ fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
             }
         }
     }
+    // The built-in programmer needs no install; report whether it sees a board.
+    let usb = if cfg!(windows) {
+        "built in; on Windows only with --tool usb and a WinUSB driver (Adept is the default there)"
+    } else if open_nexys_core::usbjtag::detect().is_some() {
+        "built in, Nexys 2 connected"
+    } else {
+        "built in (no Nexys 2 connected right now)"
+    };
+    if json_mode() {
+        emit(serde_json::json!({"event": "programmer", "tool": ToolKind::Usb.to_string(), "path": usb}));
+    } else {
+        println!("[{GREEN}ok{GREEN:#}] programmer {}: {usb}", ToolKind::Usb);
+    }
     if json_mode() {
         emit(serde_json::json!({"event": "result", "ok": any_ok}));
     } else if !any_ok {
@@ -734,6 +749,7 @@ fn cmd_program(args: ProgramArgs) -> Result<ExitCode, String> {
         tool: args.tool.map(|t| match t {
             ToolArg::Openfpgaloader => ToolKind::OpenFpgaLoader,
             ToolArg::Adept => ToolKind::Adept,
+            ToolArg::Usb => ToolKind::Usb,
         }),
         cable: args.cable,
         pid: args.pid,

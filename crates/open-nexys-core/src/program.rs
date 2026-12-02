@@ -1,7 +1,9 @@
 //! Program the Nexys 2 over its on-board USB port.
 //!
-//! Three ways are supported:
+//! Four ways are supported:
 //!
+//! * The **built-in USB programmer** (see [`crate::usbjtag`]): loads a small JTAG firmware into
+//!   the board's USB chip and drives it directly. Needs nothing installed on Linux.
 //! * The **Digilent Adept runtime** (`dmgr`/`djtg`), driven directly with built-in JTAG code
 //!   (see [`crate::adept`]). ISE 14.7 installs it with the board's USB driver.
 //! * **openFPGALoader** (open source, Linux/Windows/macOS) with its `digilent_adept`
@@ -25,11 +27,15 @@ use crate::util::{find_in_path, find_tool_exe, tool_command};
 pub const DIGILENT_VID: u16 = 0x1443;
 /// Product IDs of Digilent's FX2-based programmers (Nexys 2, Basys 2, ...), most likely first.
 pub const DIGILENT_PIDS: &[u16] = &[0x0005, 0x0007, 0x0001];
+/// The Nexys 2's programmer, which only the built-in programmer and Adept can drive.
+pub const NEXYS2_PID: u16 = 0x0005;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolKind {
     OpenFpgaLoader,
     Adept,
+    /// Built in: the Nexys 2's own USB chip running the usb_jtag firmware.
+    Usb,
 }
 
 impl std::fmt::Display for ToolKind {
@@ -37,6 +43,7 @@ impl std::fmt::Display for ToolKind {
         f.write_str(match self {
             ToolKind::OpenFpgaLoader => "openFPGALoader",
             ToolKind::Adept => "Digilent Adept",
+            ToolKind::Usb => "built-in USB",
         })
     }
 }
@@ -47,6 +54,7 @@ impl ToolKind {
         match self {
             ToolKind::OpenFpgaLoader => "openFPGALoader",
             ToolKind::Adept => "Digilent Adept runtime (djtg)",
+            ToolKind::Usb => "Nexys 2 USB programmer",
         }
     }
 
@@ -54,6 +62,7 @@ impl ToolKind {
         match self {
             ToolKind::OpenFpgaLoader => "Install it (https://github.com/trabucayre/openFPGALoader, also in OSS CAD Suite), put it on PATH, or pass its location.",
             ToolKind::Adept => "ISE 14.7 installs it; otherwise install the free Adept 2 Runtime from Digilent (https://digilent.com/reference/software/adept/start).",
+            ToolKind::Usb => "Is the board plugged in and switched on?",
         }
     }
 }
@@ -68,7 +77,8 @@ pub enum Target {
 
 #[derive(Debug, Clone, Default)]
 pub struct ProgramOptions {
-    /// Force a tool; otherwise the Adept runtime is used when it sees a board, else openFPGALoader.
+    /// Force a tool; otherwise the Adept runtime is used when it sees a board, else the built-in
+    /// USB programmer when a Nexys 2 is connected, else openFPGALoader.
     pub tool: Option<ToolKind>,
     pub openfpgaloader: Option<PathBuf>,
     pub djtgcfg: Option<PathBuf>,
@@ -118,6 +128,10 @@ pub enum ProgramError {
     ToolFailed { tool: ToolKind, detail: String },
     #[error("board not found: {0}")]
     NoBoard(String),
+    /// Linux: the board needs a udev rule and no password prompt could be shown; a GUI can ask
+    /// for the password and call [`crate::usbjtag::install_udev_rule_with_password`].
+    #[error("{0}")]
+    UsbPermission(String),
     #[error("the JTAG chain has no {0}; found: {1}")]
     NotInChain(&'static str, String),
     #[error("programming failed{}: {last}", .code.map(|c| format!(" (exit code {c})")).unwrap_or_default())]
@@ -153,6 +167,8 @@ pub fn find_tool(kind: ToolKind, opts: &ProgramOptions) -> Option<PathBuf> {
             .clone()
             .or_else(|| adept::Runtime::load().ok().map(|r| r.location.clone()))
             .or_else(|| find_djtgcfg(opts)),
+        // Built in: there is nothing to look for.
+        ToolKind::Usb => None,
     }
 }
 
@@ -342,6 +358,11 @@ pub fn program(
     let tool = match opts.tool {
         Some(t) => t,
         None if runtime.as_ref().is_some_and(|r| !r.devices().is_empty()) => ToolKind::Adept,
+        // An explicit openFPGALoader cable means an external programmer. On Windows the board
+        // needs a driver (Adept's) for either way, and the firmware's own USB ID has none.
+        None if cfg!(not(windows)) && opts.cable.is_none() && crate::usbjtag::detect().is_some() => {
+            ToolKind::Usb
+        }
         None if find_tool(ToolKind::OpenFpgaLoader, opts).is_some() => ToolKind::OpenFpgaLoader,
         None if runtime.is_some() || find_djtgcfg(opts).is_some() => ToolKind::Adept,
         None => return Err(ProgramError::NoTool),
@@ -351,6 +372,14 @@ pub fn program(
         ToolKind::OpenFpgaLoader => {
             let exe = find_tool(tool, opts).ok_or(ProgramError::RequestedToolMissing(tool))?;
             program_ofl(&exe, &file, target, opts, cancel, log)
+        }
+        ToolKind::Usb => {
+            log("Using the built-in USB programmer".into());
+            let cable = crate::usbjtag::open(log).map_err(|e| match e {
+                crate::usbjtag::OpenError::Permission(m) => ProgramError::UsbPermission(m),
+                crate::usbjtag::OpenError::Other(m) => ProgramError::NoBoard(m),
+            })?;
+            program_chain(cable, "Nexys 2", ToolKind::Usb, &file, target, cancel, log)
         }
         ToolKind::Adept => match runtime {
             Some(rt) => program_runtime(&rt, &file, target, opts, cancel, log),
@@ -391,6 +420,20 @@ fn program_runtime(
                 ProgramError::NoBoard(format!("the Adept runtime sees no Digilent device.{hint}"))
             })?,
     };
+    let cable = rt.open_jtag(&device).map_err(|e| ProgramError::NoBoard(format!("{device}: {e}")))?;
+    program_chain(cable, &device, tool, file, target, cancel, log)
+}
+
+/// Detect the JTAG chain behind `cable` and program `file` with the built-in JTAG code.
+fn program_chain<C: adept::Cable>(
+    cable: C,
+    device: &str,
+    tool: ToolKind,
+    file: &Path,
+    target: Target,
+    cancel: &CancelToken,
+    log: &mut dyn FnMut(String),
+) -> Result<ProgramReport, ProgramError> {
     let fail = |e: String| {
         if e == adept::CANCELLED {
             ProgramError::Cancelled
@@ -398,7 +441,6 @@ fn program_runtime(
             ProgramError::Failed { code: None, last: e }
         }
     };
-    let cable = rt.open_jtag(&device).map_err(|e| ProgramError::NoBoard(format!("{device}: {e}")))?;
     let mut chain =
         adept::Chain::detect(cable).map_err(|e| ProgramError::NoBoard(format!("{device}: {e}")))?;
     let list: Vec<ChainDevice> = chain
@@ -460,12 +502,17 @@ fn program_ofl(
     let pids: Vec<Option<u16>> = if let Some(p) = opts.pid {
         vec![Some(p)]
     } else if cable == "digilent_adept" {
+        // openFPGALoader's driver speaks the protocol of newer Digilent firmware (1443:0007):
+        // the Nexys 2's (1443:0005) does not answer it and stops responding on USB until
+        // the board is switched off. The built-in programmer handles that board.
         let plugged = usb_digilent_pids();
-        if plugged.is_empty() {
-            DIGILENT_PIDS.iter().map(|&p| Some(p)).collect()
-        } else {
-            plugged.into_iter().map(Some).collect()
+        if plugged == [NEXYS2_PID] {
+            return Err(ProgramError::NoBoard(
+                "openFPGALoader cannot program the Nexys 2's USB port (1443:0005). Use the built-in programmer (the default, or --tool usb)".into(),
+            ));
         }
+        let pids = if plugged.is_empty() { DIGILENT_PIDS.to_vec() } else { plugged };
+        pids.into_iter().filter(|&p| p != NEXYS2_PID).map(Some).collect()
     } else {
         vec![None]
     };

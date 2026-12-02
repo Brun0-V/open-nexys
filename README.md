@@ -71,7 +71,7 @@ Open Nexys relies on external tools to synthesize the design. Choose one of the 
 | Installation guide | [The open-source flow](docs/OPEN_FLOW.md) | [Installing ISE](docs/INSTALL_ISE.md) |
 
 > [!NOTE]
-> The open-source toolchain is the default. Its timing numbers are estimates, and its newer features (block RAM, multipliers, DCMs, LUT RAM, carry chains, tristate pins) pass the flow's self-check and simulation but have not yet been tested on a real board; see [validation](docs/OPEN_FLOW.md#5-validation). For designs with tight timing, or if something behaves differently on the board, build with ISE (`--backend ise`).
+> The open-source toolchain is the default. Its timing numbers are estimates; see [validation](docs/OPEN_FLOW.md#5-validation) for what has been tested on a real board. For designs with tight timing, or if something behaves differently on the board, build with ISE (`--backend ise`).
 
 ### Step 3: Verify your setup
 

@@ -20,7 +20,7 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] Utilization and timing summary
 - [x] `.bit` header reader (`open-nexys info`)
 - [x] CI on Linux and Windows, release `.exe` + AppImage
-- [x] Program the board over USB (openFPGALoader / Digilent Adept): `open-nexys program`, see [PROGRAMMING.md](PROGRAMMING.md)
+- [x] Program the board over USB (built-in, Digilent Adept or openFPGALoader): `open-nexys program`, see [PROGRAMMING.md](PROGRAMMING.md)
 - [x] Platform Flash images (`.mcs`, written natively, no `promgen`) and `program --flash`
 - [x] IP cores: DCM clock generator and block RAM/ROM with init files (`open-nexys ip`, see [IP_CORES.md](IP_CORES.md))
 - [x] VS Code extension (`editors/vscode`): commands, Problems-panel diagnostics, tasks, UCF highlighting, IP wizards

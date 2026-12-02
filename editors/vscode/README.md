@@ -74,7 +74,7 @@ For code completion and *Go to Definition* in VHDL, add a VHDL extension such as
 | `openNexys.isePath` | (empty) | the ISE folder, if it isn't found automatically |
 | `openNexys.checkOnSave` | `true` | run the checks every time you save |
 | `openNexys.cliPath` | (empty) | where `open-nexys` is; empty means `PATH`, then the downloaded copy |
-| `openNexys.programmer` | `auto` | `openfpgaloader` or `adept` |
+| `openNexys.programmer` | `auto` | `usb` (built in), `openfpgaloader` or `adept` |
 | `openNexys.cable` | (empty) | openFPGALoader cable, for an external JTAG cable |
 | `openNexys.revealLogOnBuild` | `false` | open the build log when a build starts |
 

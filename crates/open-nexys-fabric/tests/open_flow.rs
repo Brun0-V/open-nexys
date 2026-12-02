@@ -85,6 +85,15 @@ fn arith_open_flow() {
 }
 
 #[test]
+fn compare_open_flow() {
+    // `p < x` comparators: carry-outs leaving the chain through XB/YB, and a first MUXCY
+    // whose data input competes with the constant carry-in for BX.
+    let out = build("compare", 3000);
+    assert_eq!(out.summary.ios, 17);
+    reparse(&out.bit);
+}
+
+#[test]
 fn memio_open_flow() {
     // 16/32/64-deep LUT RAMs, SRL16E, a registered MULT18X18SIO, a dual-port block RAM
     // with initial contents, a tristate output and two bidirectional pins.

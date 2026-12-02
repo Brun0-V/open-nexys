@@ -38,7 +38,7 @@ npm run package
 ```text
 crates/open-nexys-core    Core library: project files, UCF parser, VHDL/Verilog
                            scanners, checks, ISE and open backends, programming
-                           (Digilent Adept and openFPGALoader)
+                           (built-in USB, Digilent Adept and openFPGALoader)
 crates/open-nexys-fabric  Open-source flow: device database, packer, placer,
                            router, and bitstream writer
 crates/open-nexys-cli     The open-nexys command-line application
@@ -107,7 +107,7 @@ The open-source flow has been validated in several ways:
 - Five designs were tested on a real Nexys 2 500K through JTAG boundary scan: a switch inverter, a 32-bit counter, a multiplexed 7-segment display, an LFSR, and a `.coe` ROM.
 - `cargo test -p open-nexys-fabric` runs the flow against committed netlists in `tests/designs/`: `arith` (carry chains, block RAM, a multiplier), `memio` (LUT RAM, SRL16, a registered multiplier, dual-port block RAM, tristate and `inout` pins), and `clkgen` (a DCM).
 - The netlist simulator was compared with Yosys' `cells_sim.v` under Icarus Verilog. `s3e-tool nlsim` writes a random stimulus and the resulting output trace for such comparisons.
-- Carry chains, LUT RAM, block RAM, multipliers, DCMs, and tristate pins have not yet been tested on a real board.
+- 21 more designs, covering carry chains, LUT RAM and SRL16, block RAM, multipliers, a DCM, tristate pins and IO standards, were tested the same way with the built-in USB programmer (see [OPEN_FLOW.md](OPEN_FLOW.md#5-validation)).
 
 Open Nexys does not decompile or copy ISE. ISE-generated outputs are used only as test references.
 
@@ -130,7 +130,9 @@ s3e-tool compare a.bit b.bit pins.ucf stim.txt CYCLES  # Simulate two bitstreams
 
 The Nexys 2 JTAG chain contains the FPGA and an XCF04S Platform Flash.
 
-Open Nexys can communicate directly with Digilent's runtime libraries (`dmgr` and `djtg`). It includes its own JTAG implementation for loading the FPGA and for erasing, writing, and verifying the flash. Alternatively, it can use openFPGALoader.
+Without Digilent's runtime, the built-in programmer (`usbjtag.rs`) loads the ixo.de `usb_jtag` firmware (GPL-2, `crates/open-nexys-core/firmware/`) into the RAM of the board's Cypress FX2 with the chip's own 0xA0 request, then drives JTAG through it with the USB-Blaster byte protocol. Digilent's firmware (1443:0005) speaks an older protocol than the one openFPGALoader's `digilent_adept` driver implements, and stops responding when sent it.
+
+Open Nexys can also communicate directly with Digilent's runtime libraries (`dmgr` and `djtg`). It includes its own JTAG implementation for loading the FPGA and for erasing, writing, and verifying the flash. Alternatively, it can use openFPGALoader.
 
 When writing to flash, Open Nexys switches the bitstream's startup clock to CCLK. This changes only the relevant option and CRCs.
 

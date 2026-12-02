@@ -55,6 +55,10 @@ fn setup() -> (tempfile::TempDir, PathBuf) {
 
 #[test]
 fn openfpgaloader_fpga_and_flash() {
+    // With a real Nexys 2 attached, openFPGALoader is (correctly) refused for it.
+    if program::usb_digilent_pids() == [program::NEXYS2_PID] {
+        return;
+    }
     let (tmp, bit) = setup();
     let exe = script(tmp.path(), "openFPGALoader", DETECT);
     let opts = ProgramOptions {
@@ -76,9 +80,10 @@ fn openfpgaloader_fpga_and_flash() {
 
     let calls = fs::read_to_string(tmp.path().join("calls.log")).unwrap();
     // Unless a Digilent device is actually plugged in, the known product IDs are tried in
-    // turn; the fake only answers on 0x0007.
+    // turn, except the Nexys 2's 0x0005, which openFPGALoader would hang.
     if program::usb_digilent_pids().is_empty() {
-        assert!(calls.contains("-c digilent_adept --vid 0x1443 --pid 0x0005 --detect"), "{calls}");
+        assert!(!calls.contains("--pid 0x0005"), "{calls}");
+        assert!(calls.contains("-c digilent_adept --vid 0x1443 --pid 0x0007 --detect"), "{calls}");
         assert!(calls.contains("--pid 0x0007 --index-chain 0"), "{calls}");
         assert!(calls.contains("--pid 0x0007 --index-chain 1"), "{calls}");
     }

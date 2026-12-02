@@ -68,6 +68,15 @@ enum Outcome {
 enum ProgMsg {
     Line(String),
     Done(Result<String, String>),
+    /// Linux: the board needs a USB permission rule and no system password prompt was available.
+    NeedsPassword(program::Target, String),
+}
+
+/// The password dialog for installing the USB permission rule, then programming again.
+struct PasswordPrompt {
+    target: program::Target,
+    password: String,
+    error: Option<String>,
 }
 
 /// A programming run (board over USB) in progress.
@@ -88,6 +97,7 @@ struct App {
     log: Vec<(LineKind, String)>,
     running: Option<Running>,
     programming: Option<Programming>,
+    password_prompt: Option<PasswordPrompt>,
     outcome: Option<Outcome>,
     notice: Option<String>,
     /// The project as last loaded or saved; any difference means unsaved changes.
@@ -119,6 +129,7 @@ impl App {
             log: Vec::new(),
             running: None,
             programming: None,
+            password_prompt: None,
             outcome: None,
             notice: None,
         };
@@ -219,6 +230,56 @@ impl App {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
+        }
+    }
+
+    /// Asks for the password to install the USB permission rule (Linux), then programs again.
+    fn password_dialog(&mut self, ctx: &egui::Context) {
+        let Some(p) = &mut self.password_prompt else { return };
+        let mut answer = None;
+        egui::Window::new("Allow USB access to the board")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(format!(
+                    "Your user may not use the board over USB yet. Open Nexys can install a rule\nin {} so it can (needed once). Enter your password:",
+                    open_nexys_core::usbjtag::UDEV_PATH
+                ));
+                ui.add_space(6.0);
+                let edit = ui.add(egui::TextEdit::singleline(&mut p.password).password(true).desired_width(240.0));
+                if !edit.has_focus() && p.error.is_none() && p.password.is_empty() {
+                    edit.request_focus();
+                }
+                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if let Some(e) = &p.error {
+                    ui.colored_label(ui.visuals().error_fg_color, e);
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Allow").clicked() || enter {
+                        answer = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        match answer {
+            Some(true) => match open_nexys_core::usbjtag::install_udev_rule_with_password(&p.password) {
+                Ok(()) => {
+                    let target = p.target;
+                    self.password_prompt = None;
+                    self.log.push((LineKind::Normal, "USB permission rule installed".into()));
+                    self.start_program(ctx, target);
+                }
+                Err(e) => {
+                    p.password.clear();
+                    p.error = Some(e);
+                }
+            },
+            Some(false) => self.password_prompt = None,
+            None => {}
         }
     }
 
@@ -374,9 +435,11 @@ impl App {
                             r.tool
                         ),
                     },
-                })
-                .map_err(|e| e.to_string());
-            let _ = tx.send(ProgMsg::Done(summary));
+                });
+            let _ = tx.send(match summary {
+                Err(program::ProgramError::UsbPermission(m)) => ProgMsg::NeedsPassword(target, m),
+                other => ProgMsg::Done(other.map_err(|e| e.to_string())),
+            });
             ctx.request_repaint();
         });
         self.log.push((LineKind::Normal, "==> Programming the board".into()));
@@ -393,6 +456,12 @@ impl App {
                     self.log.push((kind, l));
                 }
                 ProgMsg::Done(r) => done = Some(r),
+                ProgMsg::NeedsPassword(target, m) => {
+                    self.log.push((LineKind::Normal, m));
+                    self.password_prompt =
+                        Some(PasswordPrompt { target, password: String::new(), error: None });
+                    done = Some(Err("the board needs permission to be used over USB".into()));
+                }
             }
         }
         if let Some(r) = done {
@@ -1002,6 +1071,7 @@ impl eframe::App for App {
             });
         });
         self.unsaved_dialog(ctx);
+        self.password_dialog(ctx);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

@@ -1131,7 +1131,27 @@ fn pack_carry(ctx: &mut Ctx, p: &mut Packed, consumed: &mut HashSet<usize>) -> R
     }
 
     // Build slices. Each chain: bits 2j, 2j+1 → slice j (F, G).
-    for (c0, bits) in chains {
+    for (c0, mut bits) in chains {
+        // The first slice's BX carries a constant carry-in (CYINIT = BX). When bit 0 also needs
+        // BX for its MUXCY data input (its LUT has no pin left), start the chain with a
+        // pass-through stage (LUT = 0 selects DI = the carry-in), so bit 0 moves to the G half
+        // and uses BY instead.
+        let b0 = &bits[0];
+        if let (Sig::Const(_), Some(Sig::Net(n)), None) = (c0, b0.di, b0.prod) {
+            if !b0.lut.pins.contains(&Some(n)) && b0.lut.free_pin().is_none() {
+                let out = ctx.fresh();
+                bits.insert(
+                    0,
+                    ChainBit {
+                        lut: Lut { pins: [None; 4], table: 0, out },
+                        di: Some(c0),
+                        prod: None,
+                        xor_out: None,
+                        mux_out: None,
+                    },
+                );
+            }
+        }
         let nslices = bits.len().div_ceil(2);
         let base_idx = p.items.len();
         for j in 0..nslices {
@@ -1146,10 +1166,10 @@ fn pack_carry(ctx: &mut Ctx, p: &mut Packed, consumed: &mut HashSet<usize>) -> R
                     continue;
                 };
                 let mut lut = b.lut.clone();
-                let (bxy, cy0, cysel, lutname, xmux, xor_name, out, bout, bmux, bval) = if k == 0 {
-                    ("BX", "CY0F", "CYSELF", "F", "FXMUX", "FXOR", "X", "XB", "XBMUX", "FCY")
+                let (bxy, cy0, cysel, lutname, xmux, xor_name, out, bout) = if k == 0 {
+                    ("BX", "CY0F", "CYSELF", "F", "FXMUX", "FXOR", "X", "XB")
                 } else {
-                    ("BY", "CY0G", "CYSELG", "G", "GYMUX", "GXOR", "Y", "YB", "YBMUX", "GCY")
+                    ("BY", "CY0G", "CYSELG", "G", "GYMUX", "GXOR", "Y", "YB")
                 };
                 let bxy_busy = k == 0 && j == 0 && matches!(c0, Sig::Net(_));
                 if let Some(di) = b.di {
@@ -1211,7 +1231,8 @@ fn pack_carry(ctx: &mut Ctx, p: &mut Packed, consumed: &mut HashSet<usize>) -> R
                             && pin == "CI")
                     }) || ctx.nl.ports.iter().any(|pp| pp.bit == Bit::Net(mo));
                     if ext {
-                        it.attr(bmux, Av::Enum(bval));
+                        // XBMUX/YBMUX exist only in SLICEM (carry vs. shift-register out);
+                        // their default is the carry, and SLICEL has the carry hardwired.
                         it.output(bout, mo);
                     }
                 }

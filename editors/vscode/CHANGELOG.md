@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.2
+
+Released together with `open-nexys` 0.6.2, which programs the Nexys 2 with a built-in USB
+programmer: on Linux nothing needs to be installed, and the USB permission rule is set up
+after a password prompt the first time. The open-source flow also fixes two bugs with
+comparisons (`a < b`) on the carry chain. In the extension, `openNexys.programmer` gains a
+`usb` option for the built-in programmer.
+
 ## 0.6.1
 
 Released together with `open-nexys` 0.6.1, whose downloads include the open-source tools

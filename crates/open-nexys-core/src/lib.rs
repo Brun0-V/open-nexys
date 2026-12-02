@@ -16,6 +16,7 @@ pub mod program;
 pub mod project;
 pub mod runner;
 pub mod ucf;
+pub mod usbjtag;
 pub mod util;
 pub mod verilog;
 pub mod vhdl;
