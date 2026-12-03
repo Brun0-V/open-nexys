@@ -223,7 +223,10 @@ fn permission_hint(e: &nusb::Error) -> String {
              run `sudo udevadm control --reload-rules`, then unplug and replug the board:\n{UDEV_RULE}"
         )
     } else if cfg!(windows) {
-        format!("{e}. On Windows the board needs a USB driver: install Digilent's Adept 2 Runtime")
+        format!(
+            "{e}. On Windows the board needs the WinUSB driver for the built-in programmer: run `open-nexys driver install` \
+             (or click Program FPGA in the graphical interface, which offers it), or install Digilent's Adept 2 Runtime"
+        )
     } else {
         e.to_string()
     }
@@ -285,6 +288,15 @@ fn load_firmware(info: &nusb::DeviceInfo, log: &mut dyn FnMut(String)) -> Result
     // request may not get its status stage through.
     let _ = poke(0xE600, &[0]);
     Ok(())
+}
+
+/// Load the usb_jtag firmware into a connected Nexys 2 that runs Digilent's firmware. The
+/// board then comes back as [`USBJTAG_ID`] (used by the Windows driver setup, which needs
+/// that ID present to bind it).
+pub fn load_jtag_firmware(log: &mut dyn FnMut(String)) -> Result<(), OpenError> {
+    let dig = find_id(DIGILENT_ID).ok_or("no Nexys 2 with Digilent's firmware on the USB bus")?;
+    log("Loading the JTAG firmware into the board's USB chip".into());
+    load_firmware(&dig, log)
 }
 
 pub struct UsbJtagCable {

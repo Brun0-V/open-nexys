@@ -524,10 +524,19 @@ async function program(uri: vscode.Uri | undefined, flash: boolean): Promise<voi
     } else {
       output.show(true);
       const msg = r?.error ?? "programming failed";
+      // Windows: the board has no USB driver yet; the CLI can set it up (one UAC prompt).
+      const needsDriver = msg.includes("open-nexys driver install");
+      const actions = needsDriver ? ["Install driver", "Programming help"] : ["Toolchain status", "Programming help"];
       void vscode.window
-        .showErrorMessage(`Open Nexys: ${msg}`, "Toolchain status", "Programming help")
+        .showErrorMessage(`Open Nexys: ${msg}`, ...actions)
         .then((p) => {
-          if (p === "Toolchain status") {
+          if (p === "Install driver") {
+            void installDriver(cwd).then((ok) => {
+              if (ok) {
+                void program(uri, flash);
+              }
+            });
+          } else if (p === "Toolchain status") {
             void doctor();
           } else if (p === "Programming help") {
             void vscode.env.openExternal(
@@ -539,6 +548,29 @@ async function program(uri: vscode.Uri | undefined, flash: boolean): Promise<voi
   } finally {
     busy = false;
   }
+}
+
+/** Windows: bind WinUSB to the board (`open-nexys driver install`). True when it worked. */
+async function installDriver(cwd: string): Promise<boolean> {
+  const res = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: "Open Nexys: installing the board's USB driver (Windows asks for permission)",
+    },
+    () =>
+      cli.run(["driver", "install"], cwd, (e) => {
+        if (e.event === "log") {
+          output.appendLine(e.line);
+        }
+      }),
+  );
+  const r = res.events.find((e): e is ResultEvent => e.event === "result");
+  if (!r?.ok) {
+    output.show(true);
+    void vscode.window.showErrorMessage(`Open Nexys: ${r?.error ?? "installing the USB driver failed"}`);
+    return false;
+  }
+  return true;
 }
 
 async function makeMcs(uri?: vscode.Uri): Promise<void> {

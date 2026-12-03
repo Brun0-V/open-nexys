@@ -118,6 +118,19 @@ enum Cmd {
     /// Generate IP cores (clock generators, block RAM/ROM)
     #[command(subcommand)]
     Ip(IpCmd),
+    /// Windows: set up the board's USB driver for the built-in programmer (no Adept needed)
+    #[command(subcommand)]
+    Driver(DriverCmd),
+}
+
+#[derive(Subcommand, Clone, Copy)]
+enum DriverCmd {
+    /// Bind Windows' WinUSB driver to the connected board (asks for administrator permission)
+    Install,
+    /// Undo `install`: give the board back the driver it had before (none, or Digilent's)
+    Remove,
+    /// Show which driver the connected board uses
+    Status,
 }
 
 #[derive(Args)]
@@ -313,6 +326,11 @@ impl From<BackendArg> for BackendKind {
 }
 
 fn main() -> ExitCode {
+    // Started again with administrator rights to set up the USB driver (Windows).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = open_nexys_core::windriver::run_elevated_child(&args) {
+        return ExitCode::from(code as u8);
+    }
     let cli = Cli::parse();
     JSON.store(cli.json, std::sync::atomic::Ordering::Relaxed);
     let result = match cli.command {
@@ -325,6 +343,7 @@ fn main() -> ExitCode {
         Cmd::Program(args) => cmd_program(args),
         Cmd::Mcs { bitfile, output, keep_startup_clock } => cmd_mcs(&bitfile, output, keep_startup_clock),
         Cmd::Ip(ip) => cmd_ip(ip),
+        Cmd::Driver(d) => cmd_driver(d),
     };
     match result {
         Ok(code) => code,
@@ -646,12 +665,17 @@ fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
         }
     }
     // The built-in programmer needs no install; report whether it sees a board.
-    let usb = if cfg!(windows) {
-        "built in; on Windows only with --tool usb and a WinUSB driver (Adept is the default there)"
-    } else if open_nexys_core::usbjtag::detect().is_some() {
-        "built in, Nexys 2 connected"
+    let usb = if open_nexys_core::usbjtag::detect().is_none() {
+        "built in (no Nexys 2 connected right now)".to_string()
+    } else if cfg!(windows) {
+        let state = open_nexys_core::windriver::describe().join("; ");
+        if open_nexys_core::windriver::usable() {
+            format!("built in, Nexys 2 connected ({state})")
+        } else {
+            format!("built in, Nexys 2 connected ({state}); run `open-nexys driver install` to use it")
+        }
     } else {
-        "built in (no Nexys 2 connected right now)"
+        "built in, Nexys 2 connected".to_string()
     };
     if json_mode() {
         emit(serde_json::json!({"event": "programmer", "tool": ToolKind::Usb.to_string(), "path": usb}));
@@ -664,6 +688,44 @@ fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
         println!("\nNo working toolchain. Fix a \"problem:\" listed above, or install ISE 14.7 WebPACK (docs/INSTALL_ISE.md) or OSS CAD Suite (docs/OPEN_FLOW.md).");
     }
     Ok(if any_ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+fn cmd_driver(cmd: DriverCmd) -> Result<ExitCode, String> {
+    use open_nexys_core::windriver;
+    if !cfg!(windows) {
+        return Err("only Windows needs a USB driver for the board; on Linux `open-nexys program` sets up access by itself".into());
+    }
+    let mut log = |line: String| {
+        if json_mode() {
+            emit(serde_json::json!({"event": "log", "level": "info", "line": line}));
+        } else {
+            println!("{line}");
+        }
+    };
+    let result = match cmd {
+        DriverCmd::Status => {
+            let lines = windriver::describe();
+            if lines.is_empty() {
+                log("No Nexys 2 connected".into());
+            }
+            for l in lines {
+                log(l);
+            }
+            Ok(())
+        }
+        DriverCmd::Install => {
+            if !windriver::is_elevated() {
+                log("Asking for administrator permission to install the driver…".into());
+            }
+            windriver::install_elevated(&mut log)
+        }
+        DriverCmd::Remove => windriver::remove_elevated(&mut log),
+    };
+    result?;
+    if json_mode() {
+        emit(serde_json::json!({"event": "result", "ok": true}));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_init(dir: &Path, top: Option<String>, force: bool) -> Result<ExitCode, String> {

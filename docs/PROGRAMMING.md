@@ -29,9 +29,25 @@ You do not need to prepare a separate `.bit` file for flash programming. Open Ne
 
 ### Windows
 
-Programming works immediately after installing **Xilinx ISE**, because its installer also installs Digilent's USB driver.
+Nothing needs to be downloaded: Open Nexys has a built-in programmer for the Nexys 2. On Windows it needs the board to use **WinUSB**, the generic USB driver that comes with Windows 8 and later. The board does not ask for it by itself, so the first time you click **⚡ Program FPGA**, Open Nexys offers to set it up:
 
-If you're using the open-source toolchain without ISE, install Digilent's free [**Adept 2 Runtime**](https://digilent.com/reference/software/adept/start) instead. Make sure to download the *Runtime*, not the *Utilities*. It provides the same USB driver.
+1. Click **Install driver** in the dialog.
+2. Accept the Windows administrator prompt.
+3. Open Nexys binds WinUSB to the board, then programs it.
+
+From the command line, the same setup is:
+
+```sh
+open-nexys driver install
+```
+
+Nothing is added to Windows' driver store and nothing needs to be signed: Open Nexys picks the *WinUsb Device* entry of Windows' own `winusb.inf`, as you would by hand in Device Manager. Windows remembers the choice for that board on that USB port, so plugging the board into a different port may ask again.
+
+The board appears as two USB devices, and both get the driver: Digilent's firmware (USB ID `1443:0005`) and the built-in programmer's firmware, which it switches to while programming (`16c0:06ad`).
+
+`open-nexys driver status` shows which driver the connected board uses. `open-nexys driver remove` undoes the setup, and Windows then detects the board again with the driver it had before.
+
+If you have **Xilinx ISE** or Digilent's [**Adept 2 Runtime**](https://digilent.com/reference/software/adept/start) installed, the board already has Digilent's driver, and Open Nexys programs it through Adept instead. You don't need the driver setup. Don't run it either: once WinUSB is bound to the board, Adept and ISE iMPACT no longer see it until you run `open-nexys driver remove`.
 
 To verify that the programmer is available, run:
 
@@ -39,9 +55,10 @@ To verify that the programmer is available, run:
 open-nexys doctor
 ```
 
-The output should include:
+With the board connected, the output includes one of the following:
 
 ```text
+[ok] programmer built-in USB: built in, Nexys 2 connected (Nexys 2 (Digilent firmware) 1443:0005: WinUSB)
 [ok] programmer Digilent Adept
 ```
 
@@ -74,6 +91,9 @@ Finally, unplug the board and reconnect it so the new permissions take effect.
 |---|---|
 | `no Nexys 2 on the USB bus` / `board not found` / `sees no Digilent device` | Check that the USB cable is connected and the board is powered on. Try another cable or USB port. |
 | `… is for xc3s500e, but the board has a xc3s1200e` | The bitstream was built for a different FPGA. Select the correct board in the graphical interface, or use `--board 1200k` / `--board 500k`, then rebuild. |
+| Windows: `the board has no USB driver yet` | Click **Install driver** when the graphical interface offers it, or run `open-nexys driver install`. |
+| Windows: the driver setup fails | Set it up by hand with [Zadig](https://zadig.akeo.ie): *Options → List All Devices*, select the Nexys 2, choose *WinUSB* and click *Install Driver*. Program once so the board switches to `USB-JTAG-IF`, then repeat this for that device. Alternatively, install Digilent's Adept 2 Runtime. |
+| Windows: Adept or ISE iMPACT no longer see the board | WinUSB is bound to it. Run `open-nexys driver remove`. |
 | Windows: `openFPGALoader … failed to open Digilent Adept USB device` | openFPGALoader cannot access Digilent's driver. Remove `--tool openfpgaloader` and let Open Nexys use the Digilent driver directly. |
 | `openFPGALoader cannot program the Nexys 2's USB port` | openFPGALoader's Digilent driver does not support the Nexys 2's USB chip, and using it leaves the board unresponsive until it is switched off and on. Remove `--tool openfpgaloader`. |
 | Linux: permission errors | Accept the password prompt. If no prompt appears, add the udev rule above by hand and reconnect the board. |

@@ -132,6 +132,10 @@ pub enum ProgramError {
     /// for the password and call [`crate::usbjtag::install_udev_rule_with_password`].
     #[error("{0}")]
     UsbPermission(String),
+    /// Windows: the board has no driver the built-in programmer can use; a GUI can offer
+    /// [`crate::windriver::install_elevated`].
+    #[error("{0}")]
+    NeedsDriver(String),
     #[error("the JTAG chain has no {0}; found: {1}")]
     NotInChain(&'static str, String),
     #[error("programming failed{}: {last}", .code.map(|c| format!(" (exit code {c})")).unwrap_or_default())]
@@ -359,9 +363,13 @@ pub fn program(
         Some(t) => t,
         None if runtime.as_ref().is_some_and(|r| !r.devices().is_empty()) => ToolKind::Adept,
         // An explicit openFPGALoader cable means an external programmer. On Windows the board
-        // needs a driver (Adept's) for either way, and the firmware's own USB ID has none.
-        None if cfg!(not(windows)) && opts.cable.is_none() && crate::usbjtag::detect().is_some() => {
+        // needs the WinUSB driver for the built-in programmer (see `windriver`).
+        None if opts.cable.is_none() && crate::usbjtag::detect().is_some() && crate::windriver::usable() => {
             ToolKind::Usb
+        }
+        // A board with no driver at all: openFPGALoader would need Adept's too, so say what fixes it.
+        None if opts.cable.is_none() && crate::windriver::needs_install() => {
+            return Err(ProgramError::NeedsDriver(crate::windriver::needs_install_message()))
         }
         None if find_tool(ToolKind::OpenFpgaLoader, opts).is_some() => ToolKind::OpenFpgaLoader,
         None if runtime.is_some() || find_djtgcfg(opts).is_some() => ToolKind::Adept,
@@ -377,6 +385,10 @@ pub fn program(
             log("Using the built-in USB programmer".into());
             let cable = crate::usbjtag::open(log).map_err(|e| match e {
                 crate::usbjtag::OpenError::Permission(m) => ProgramError::UsbPermission(m),
+                // On Windows the JTAG firmware's ID may still lack the driver (new USB port).
+                _ if crate::windriver::needs_install() => {
+                    ProgramError::NeedsDriver(crate::windriver::needs_install_message())
+                }
                 crate::usbjtag::OpenError::Other(m) => ProgramError::NoBoard(m),
             })?;
             program_chain(cable, "Nexys 2", ToolKind::Usb, &file, target, cancel, log)

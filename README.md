@@ -67,7 +67,7 @@ Open Nexys relies on external tools to synthesize the design. Choose one of the 
 | Download size | Included in every download above | ~6 GB |
 | Supported designs | Logic, counters and adders, LUT RAM, block RAM and ROMs, multipliers, DCM clock generators, tristate and `inout` pins, IO standards | All Nexys 2 designs |
 | Timing check | Estimated from the data sheet | Exact |
-| USB driver for programming on Windows | Install Digilent's free Adept 2 Runtime; see [programming the board](docs/PROGRAMMING.md) | Included |
+| USB driver for programming on Windows | Set up by Open Nexys on first use (Windows' own WinUSB, one administrator prompt); see [programming the board](docs/PROGRAMMING.md) | Included |
 | USB driver for programming on Linux | Not needed: Open Nexys has a built-in programmer | Not needed |
 | Installation guide | [The open-source flow](docs/OPEN_FLOW.md) | [Installing ISE](docs/INSTALL_ISE.md) |
 
@@ -170,6 +170,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 | `open-nexys sim` | Runs the testbench with GHDL, writes a waveform (`build/sim/<testbench>.ghw`) and opens it in Surfer or GTKWave if one is installed. Fails when an `assert` of severity `error` or `failure` fires. `--testbench NAME` picks one of several, `--stop-time 5ms` simulates longer (default 1 ms). |
 | `open-nexys program` | Programs the FPGA with the `.bit` file over USB. |
 | `open-nexys program --flash` | Writes the bitstream to flash memory so it loads at startup. |
+| `open-nexys driver install` | Windows: sets up the board's USB driver for the built-in programmer (done for you the first time you program from the graphical interface). `driver status` shows it, `driver remove` undoes it. |
 | `open-nexys init` | Creates a `nexys.toml` project file from the files in the folder. |
 | `open-nexys doctor` | Checks which tools are installed and reports anything missing. |
 | `open-nexys ip dcm --freq 25` | Generates a clock generator, e.g. 25 MHz from a 50 MHz clock. See [IP cores](docs/IP_CORES.md). |

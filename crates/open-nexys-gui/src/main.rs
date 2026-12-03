@@ -86,6 +86,11 @@ const LOG_COLORS: [Option<Color32>; 7] = [
 const GREEN: Color32 = Color32::from_rgb(70, 180, 90);
 
 fn main() -> eframe::Result<()> {
+    // Started again with administrator rights to set up the USB driver (Windows).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = open_nexys_core::windriver::run_elevated_child(&args) {
+        std::process::exit(code);
+    }
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Open Nexys")
         .with_inner_size([960.0, 760.0])
@@ -140,6 +145,10 @@ enum ProgMsg {
     Done(Result<String, String>),
     /// Linux: the board needs a USB permission rule and no system password prompt was available.
     NeedsPassword(program::Target, String),
+    /// Windows: the board has no USB driver the built-in programmer can use.
+    NeedsDriver(program::Target, String),
+    /// The driver setup finished; on success, program again.
+    DriverDone(program::Target, Result<(), String>),
 }
 
 /// The password dialog for installing the USB permission rule, then programming again.
@@ -168,6 +177,8 @@ struct App {
     running: Option<Running>,
     programming: Option<Programming>,
     password_prompt: Option<PasswordPrompt>,
+    /// Windows: offering to install the USB driver, then program `target`.
+    driver_prompt: Option<program::Target>,
     outcome: Option<Outcome>,
     notice: Option<String>,
     /// The project as last loaded or saved; any difference means unsaved changes.
@@ -203,6 +214,7 @@ impl App {
             running: None,
             programming: None,
             password_prompt: None,
+            driver_prompt: None,
             outcome: None,
             notice: None,
         };
@@ -305,6 +317,58 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
+    }
+
+    /// Offers to bind WinUSB to the board (Windows, one UAC prompt), then programs again.
+    fn driver_dialog(&mut self, ctx: &egui::Context) {
+        let Some(target) = self.driver_prompt else { return };
+        let mut answer = None;
+        egui::Window::new("Install the board's USB driver")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(
+                    "The board has no USB driver yet. Open Nexys can give it Windows' own WinUSB driver,\n\
+                     so it can be programmed without Digilent's Adept. Windows asks for administrator\n\
+                     permission once. Plugging the board into another USB port may need this again.",
+                );
+                ui.add_space(4.0);
+                ui.weak("To undo it later: open-nexys driver remove");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Install driver").clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        match answer {
+            Some(true) => {
+                self.driver_prompt = None;
+                self.start_driver_install(ctx, target);
+            }
+            Some(false) => self.driver_prompt = None,
+            None => {}
+        }
+    }
+
+    fn start_driver_install(&mut self, ctx: &egui::Context, target: program::Target) {
+        let (tx, rx) = mpsc::channel();
+        let ctx2 = ctx.clone();
+        std::thread::spawn(move || {
+            let r = open_nexys_core::windriver::install_elevated(&mut |l| {
+                let _ = tx.send(ProgMsg::Line(l));
+                ctx2.request_repaint();
+            });
+            let _ = tx.send(ProgMsg::DriverDone(target, r));
+            ctx2.request_repaint();
+        });
+        self.log
+            .push((LineKind::Normal, "==> Installing the USB driver (Windows asks for permission)".into()));
+        self.programming = Some(Programming { rx, cancel: CancelToken::new() });
     }
 
     /// Asks for the password to install the USB permission rule (Linux), then programs again.
@@ -534,6 +598,7 @@ impl App {
                 });
             let _ = tx.send(match summary {
                 Err(program::ProgramError::UsbPermission(m)) => ProgMsg::NeedsPassword(target, m),
+                Err(program::ProgramError::NeedsDriver(m)) => ProgMsg::NeedsDriver(target, m),
                 other => ProgMsg::Done(other.map_err(|e| e.to_string())),
             });
             ctx.request_repaint();
@@ -542,9 +607,10 @@ impl App {
         self.programming = Some(Programming { rx, cancel });
     }
 
-    fn poll_program(&mut self) {
+    fn poll_program(&mut self, ctx: &egui::Context) {
         let Some(p) = &self.programming else { return };
         let mut done = None;
+        let mut program_again = None;
         while let Ok(m) = p.rx.try_recv() {
             match m {
                 ProgMsg::Line(l) => {
@@ -552,6 +618,15 @@ impl App {
                     self.log.push((kind, l));
                 }
                 ProgMsg::Done(r) => done = Some(r),
+                ProgMsg::NeedsDriver(target, m) => {
+                    self.log.push((LineKind::Normal, m));
+                    self.driver_prompt = Some(target);
+                    done = Some(Err("the board needs a USB driver".into()));
+                }
+                ProgMsg::DriverDone(target, r) => match r {
+                    Ok(()) => program_again = Some(target),
+                    Err(e) => done = Some(Err(format!("installing the USB driver: {e}"))),
+                },
                 ProgMsg::NeedsPassword(target, m) => {
                     self.log.push((LineKind::Normal, m));
                     self.password_prompt =
@@ -566,6 +641,11 @@ impl App {
                 Err(e) => format!("✖ Programming failed: {e}"),
             });
             self.programming = None;
+        }
+        if let Some(target) = program_again {
+            self.programming = None;
+            self.log.push((LineKind::Normal, "USB driver installed".into()));
+            self.start_program(ctx, target);
         }
     }
 
@@ -1249,7 +1329,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_build();
-        self.poll_program();
+        self.poll_program(ctx);
         if self.unpacking.as_ref().is_some_and(|rx| rx.try_recv().is_ok()) {
             self.unpacking = None;
             self.probe();
@@ -1327,6 +1407,7 @@ impl eframe::App for App {
         }
         self.unsaved_dialog(ctx);
         self.password_dialog(ctx);
+        self.driver_dialog(ctx);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
