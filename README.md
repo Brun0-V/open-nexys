@@ -114,7 +114,9 @@ The [examples/blinky](examples/blinky) folder contains a complete project you ca
 4. Click **▶ Build bitstream**. A simple design typically takes about 20 seconds to build (a minute or more with ISE).
 5. Connect the board, switch it on, and click **⚡ Program FPGA**. On Linux, the first time you do this Open Nexys asks for your password to allow access to the board over USB.
 
-To simulate, add a testbench (an entity without ports) to the sources and click **▷ Simulate**. Open Nexys runs it with GHDL and reports failed `assert`s; **Open waveform** shows the signals if [Surfer](https://surfer-project.org) or GTKWave is installed.
+To simulate, add a testbench (an entity without ports) to the sources and click **⏵ Simulate**. Open Nexys runs it with GHDL and reports failed `assert`s; **Open waveform** shows the signals if [Surfer](https://surfer-project.org) or GTKWave is installed.
+
+After a build with the open-source toolchain, **View layout** (or *View → Chip layout*) shows where each slice, block RAM and pin ended up on the chip and how the nets are routed between them. Type a name such as `led` to find a pin, cell or net; scroll to zoom and drag to move.
 
 Use *File → Save project* to save your file list and settings to a `nexys.toml` file. You can then reopen the project without having to add your files again.
 

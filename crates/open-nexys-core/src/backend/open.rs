@@ -466,6 +466,18 @@ impl Backend for OpenBackend {
         }
         fs::write(&output, &out.bit)
             .map_err(|e| BuildError::io(format!("writing {}", output.display()), e))?;
+        // The layout view is a nice-to-have: a failure to write it is not a build failure.
+        let layout_path = crate::layout::path_for(&output);
+        let layout = match crate::layout::save(&out.layout, &layout_path) {
+            Ok(()) => Some(layout_path),
+            Err(e) => {
+                events(BuildEvent::Output {
+                    line: format!("WARNING: could not write {}: {e}", layout_path.display()),
+                    kind: LineKind::Warning,
+                });
+                None
+            }
+        };
         let s = out.summary;
         let total_slices =
             if project.device.part.eq_ignore_ascii_case("xc3s1200e") { "8,672" } else { "4,656" };
@@ -493,6 +505,7 @@ impl Backend for OpenBackend {
         Ok(BuildOutcome {
             bitstream: output,
             summary: BuildSummary { warnings, utilization, timing_met, max_frequency },
+            layout,
         })
     }
 }

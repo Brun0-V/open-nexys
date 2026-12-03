@@ -13,6 +13,8 @@ use open_nexys_core::sim::{self, SimOutcome};
 use open_nexys_core::{flash, program, CancelToken, Device, Severity};
 use serde::{Deserialize, Serialize};
 
+mod layout;
+
 const MAX_LOG_LINES: usize = 50_000;
 const RED: Color32 = Color32::from_rgb(225, 80, 80);
 const YELLOW: Color32 = Color32::from_rgb(215, 165, 40);
@@ -175,6 +177,8 @@ struct App {
     /// The user agreed to quit without saving; let the window close.
     allow_close: bool,
     window_title: String,
+    /// The layout window of the last open-flow build.
+    layout_view: Option<layout::LayoutView>,
 }
 
 impl App {
@@ -188,6 +192,7 @@ impl App {
             pending: None,
             allow_close: false,
             window_title: String::new(),
+            layout_view: None,
             project: Project::new(cwd),
             project_path: None,
             analysis: Analysis::default(),
@@ -249,6 +254,7 @@ impl App {
         self.log.clear();
         self.notice = None;
         self.outcome = None;
+        self.layout_view = None;
         self.changed();
         self.probe();
     }
@@ -563,6 +569,19 @@ impl App {
         }
     }
 
+    /// The layout file of the current top entity's bitstream, if the open flow wrote one.
+    fn current_layout(&self) -> Option<PathBuf> {
+        let bit = self.current_bitstream()?;
+        Some(open_nexys_core::layout::path_for(&bit)).filter(|p| p.is_file())
+    }
+
+    fn open_layout(&mut self, path: &Path) {
+        match layout::LayoutView::load(path) {
+            Ok(v) => self.layout_view = Some(v),
+            Err(e) => self.notice = Some(format!("✖ Could not open the layout: {e}")),
+        }
+    }
+
     /// Where file pickers start: the folder of the last HDL or UCF file picked, else the project root.
     fn pick_dir(&self) -> PathBuf {
         let last = self.project.sources.last().or(self.project.constraints.as_ref());
@@ -626,7 +645,13 @@ impl App {
         if let Some(result) = done {
             let secs = run.started.elapsed().as_secs_f64();
             self.outcome = Some(match result {
-                Ok(Ok(o)) => Outcome::Success(o, secs),
+                Ok(Ok(o)) => {
+                    // An open layout window follows the new build (or closes if there is none).
+                    if self.layout_view.is_some() {
+                        self.layout_view = o.layout.as_deref().and_then(|p| layout::LayoutView::load(p).ok());
+                    }
+                    Outcome::Success(o, secs)
+                }
                 Ok(Err(o)) => Outcome::Simulated(o, secs),
                 Err(BuildError::StageFailed { stage, code, errors, hint }) => {
                     let mut msg = format!(
@@ -673,6 +698,24 @@ impl App {
                 if ui.button("Quit").clicked() {
                     ui.close_menu();
                     self.request(ui.ctx(), PendingAction::Quit);
+                }
+            });
+            ui.menu_button("View", |ui| {
+                let layout = self.current_layout();
+                let tip = if layout.is_some() {
+                    "Where the design was placed on the chip and how it is routed"
+                } else {
+                    "Build with the open toolchain first"
+                };
+                if ui
+                    .add_enabled(layout.is_some(), egui::Button::new("Chip layout"))
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    ui.close_menu();
+                    if let Some(p) = layout {
+                        self.open_layout(&p);
+                    }
                 }
             });
             ui.menu_button("Help", |ui| {
@@ -969,6 +1012,7 @@ impl App {
     }
 
     fn actions_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let mut open_layout: Option<PathBuf> = None;
         ui.horizontal(|ui| {
             let busy = self.running.is_some();
             let can_build =
@@ -985,7 +1029,7 @@ impl App {
             if ui
                 .add_enabled(
                     !busy && has_bench,
-                    egui::Button::new("▷ Simulate").min_size([110.0, 30.0].into()),
+                    egui::Button::new("⏵ Simulate").min_size([110.0, 30.0].into()),
                 )
                 .on_hover_text(if has_bench {
                     "Run the testbench with GHDL and write a waveform"
@@ -1061,6 +1105,21 @@ impl App {
                     }
                     if ui.button("Copy path").clicked() {
                         ui.ctx().copy_text(o.bitstream.display().to_string());
+                    }
+                    match &o.layout {
+                        Some(p) => {
+                            if ui
+                                .button("View layout")
+                                .on_hover_text("Where the design was placed on the chip and how it is routed")
+                                .clicked()
+                            {
+                                open_layout = Some(p.clone());
+                            }
+                        }
+                        None => {
+                            ui.add_enabled(false, egui::Button::new("View layout"))
+                                .on_disabled_hover_text("The layout view needs the open toolchain");
+                        }
                     }
                 });
                 let s = &o.summary;
@@ -1148,6 +1207,9 @@ impl App {
             } else {
                 ui.label(n);
             }
+        }
+        if let Some(p) = open_layout {
+            self.open_layout(&p);
         }
     }
 
@@ -1257,6 +1319,12 @@ impl eframe::App for App {
             ui.add_space(2.0);
         });
         egui::CentralPanel::default().show(ctx, |ui| self.log_panel(ui));
+        if let Some(v) = &mut self.layout_view {
+            v.show(ctx);
+            if !v.open {
+                self.layout_view = None;
+            }
+        }
         self.unsaved_dialog(ctx);
         self.password_dialog(ctx);
     }

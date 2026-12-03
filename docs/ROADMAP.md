@@ -25,6 +25,7 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] VS Code extension (`editors/vscode`): commands, Problems-panel diagnostics, tasks, UCF highlighting, IP wizards
 - [x] Program-and-verify on real hardware (Nexys 2 500K, checked over JTAG boundary scan)
 - [x] Simulation: `open-nexys sim` runs a VHDL testbench with GHDL and writes a waveform
+- [x] Chip layout view in the GUI: placement and routing of open-flow builds (`build/<top>.layout.json`)
 - [ ] Optional ISE auto-install helper
 
 ## Stage B: fully open flow

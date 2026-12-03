@@ -12,6 +12,7 @@ pub mod dcm;
 pub mod delays;
 pub mod gatesim;
 pub mod io;
+pub mod layout;
 pub mod netlist;
 pub mod pack;
 pub mod place;
@@ -94,6 +95,8 @@ pub struct Output {
     pub summary: Summary,
     /// Per-port pin assignment that was used.
     pub pins: BTreeMap<String, String>,
+    /// Placement and routing, for the layout view.
+    pub layout: layout::Layout,
 }
 
 /// Value for [`Config::set_attr`].
@@ -1109,7 +1112,20 @@ pub fn run(
         &date,
         &time,
     );
+    let mut layout = layout::build(layout::Inputs {
+        device: &opts.device,
+        edev: &edev,
+        graph: &graph,
+        packed: &packed,
+        bels: &bels,
+        io_bel: &io_bel,
+        reqs: &reqs,
+        sol: &sol,
+        slice_slot: &|b: BelCoord| slice_slots.iter().position(|&s| s == b.slot).map(|i| i as u8),
+    });
+    layout.critical_path = timing.as_ref().map(|t| t.path.clone());
     Ok(Output {
+        layout,
         bit,
         summary: Summary {
             slices,

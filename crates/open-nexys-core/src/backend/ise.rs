@@ -813,9 +813,12 @@ impl Backend for IseBackend {
         let utilization = read(format!("{top}_map.mrp")).map(|t| parse_map_report(&t)).unwrap_or_default();
         let (timing_met, max_frequency) =
             parse_timing(read(format!("{top}.twr")).as_deref(), read(format!("{top}.par")).as_deref());
+        // A layout from an earlier open-flow build no longer matches this bitstream.
+        let _ = fs::remove_file(crate::layout::path_for(&output));
         Ok(BuildOutcome {
             bitstream: output,
             summary: BuildSummary { warnings, utilization, timing_met, max_frequency },
+            layout: None,
         })
     }
 }

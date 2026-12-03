@@ -15,3 +15,4 @@ prjcombine-entity.workspace = true
 bincode = "2.0"
 zstd = "0.13"
 serde_json = "1"
+serde.workspace = true

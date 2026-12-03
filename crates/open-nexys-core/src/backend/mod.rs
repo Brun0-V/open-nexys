@@ -174,6 +174,8 @@ pub struct BuildSummary {
 pub struct BuildOutcome {
     pub bitstream: PathBuf,
     pub summary: BuildSummary,
+    /// Placement and routing for the layout view (`<top>.layout.json`, open flow only).
+    pub layout: Option<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -12,6 +12,7 @@ pub mod device;
 pub mod diagnostics;
 pub mod flash;
 pub mod ip;
+pub mod layout;
 pub mod program;
 pub mod project;
 pub mod runner;

@@ -17,6 +17,7 @@ nusb = "0.2"
 # Unpacking the tool bundle embedded by release builds (see build.rs).
 tar = { version = "0.4", default-features = false }
 zstd = "0.13"
+serde_json = "1"
 open-nexys-fabric.workspace = true
 
 [dev-dependencies]

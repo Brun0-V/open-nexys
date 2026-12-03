@@ -2685,6 +2685,7 @@ dependencies = [
  "nusb",
  "open-nexys-fabric",
  "serde",
+ "serde_json",
  "tar",
  "tempfile",
  "thiserror 1.0.69",
@@ -2701,6 +2702,7 @@ dependencies = [
  "prjcombine-interconnect",
  "prjcombine-types",
  "prjcombine-virtex2",
+ "serde",
  "serde_json",
  "zstd",
 ]

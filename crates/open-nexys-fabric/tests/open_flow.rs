@@ -63,6 +63,44 @@ fn blinky_open_flow() {
     assert_eq!(out.summary.ffs, 32);
     assert_eq!(out.pins["clk"], "B8");
     reparse(&out.bit);
+    check_layout(&out);
+}
+
+/// The layout view's data: everything on the grid, every net drawn as one connected tree.
+fn check_layout(out: &pnr::Output) {
+    use pnr::layout::SiteKind;
+    let l = &out.layout;
+    l.check().unwrap();
+    assert_eq!((l.cols, l.rows), (36, 48), "XC3S500E interconnect grid");
+    assert_eq!(l.tiles.iter().filter(|t| t.kind == SiteKind::Bram).count(), 20);
+    assert!(l.tiles.iter().filter(|t| t.kind == SiteKind::Bram).all(|t| t.h == 4));
+    let slices = l.cells.iter().filter(|c| c.kind == SiteKind::Clb).count();
+    assert_eq!(slices, out.summary.slices);
+    let ios: Vec<_> = l.cells.iter().filter(|c| c.kind == SiteKind::Io).collect();
+    assert_eq!(ios.len(), out.summary.ios);
+    assert!(ios.iter().any(|c| c.name == "clk" && c.pin.as_deref() == Some("B8")));
+    assert_eq!(l.nets.len(), out.summary.nets);
+    for n in &l.nets {
+        // Union-find over the segment end points: a routed tree has one component.
+        let pts: Vec<(i32, i32)> = n.segments.iter().flat_map(|s| [(s[0], s[1]), (s[2], s[3])]).collect();
+        let mut parent: HashMap<(i32, i32), (i32, i32)> = pts.iter().map(|&p| (p, p)).collect();
+        fn find(p: &mut HashMap<(i32, i32), (i32, i32)>, x: (i32, i32)) -> (i32, i32) {
+            let mut r = x;
+            while p[&r] != r {
+                r = p[&r];
+            }
+            r
+        }
+        for s in &n.segments {
+            let (a, b) = (find(&mut parent, (s[0], s[1])), find(&mut parent, (s[2], s[3])));
+            parent.insert(a, b);
+        }
+        let roots: std::collections::HashSet<_> = pts.iter().map(|&p| find(&mut parent, p)).collect();
+        assert!(roots.len() <= 1, "net {} is drawn in {} pieces", n.name, roots.len());
+    }
+    let json = serde_json::to_string(l).unwrap();
+    let back: pnr::layout::Layout = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.nets.len(), l.nets.len());
 }
 
 #[test]
@@ -79,6 +117,7 @@ fn arith_open_flow() {
     let out = build("arith", 2000);
     assert_eq!(out.summary.brams, 1);
     assert_eq!(out.summary.mults, 1);
+    check_layout(&out);
     let t = out.summary.timing.as_ref().expect("timing estimate");
     assert!(t.worst_ns > 2.0 && t.worst_ns < 40.0, "{t:?}");
     reparse(&out.bit);

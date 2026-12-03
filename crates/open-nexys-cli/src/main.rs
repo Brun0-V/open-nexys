@@ -1012,6 +1012,7 @@ fn build_json(
                 "event": "result",
                 "ok": true,
                 "bitstream": o.bitstream.display().to_string(),
+                "layout": o.layout.as_ref().map(|p| p.display().to_string()),
                 "seconds": seconds,
                 "warnings": o.summary.warnings,
                 "utilization": o.summary.utilization.iter().map(|(k, v)| serde_json::json!({"label": k, "value": v})).collect::<Vec<_>>(),
