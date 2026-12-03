@@ -15,6 +15,71 @@ use serde::{Deserialize, Serialize};
 const MAX_LOG_LINES: usize = 50_000;
 const RED: Color32 = Color32::from_rgb(225, 80, 80);
 const YELLOW: Color32 = Color32::from_rgb(215, 165, 40);
+const ORANGE: Color32 = Color32::from_rgb(0xFF, 0x7B, 0x00);
+/// What a log line says, for colouring it.
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Error,
+    Warning,
+    Header,
+    Success,
+    Section,
+    Progress,
+    Normal,
+}
+
+fn tone(kind: LineKind, line: &str) -> Tone {
+    let t = line.trim();
+    let lower = t.to_ascii_lowercase();
+    if kind == LineKind::Error {
+        Tone::Error
+    } else if kind == LineKind::Warning || lower.starts_with("warning") {
+        Tone::Warning
+    } else if t.starts_with("==>") || (t.starts_with('[') && t[1..].starts_with(|c: char| c.is_ascii_digit()))
+    {
+        Tone::Header
+    } else if [
+        "configured",
+        "verified",
+        "booted",
+        "done",
+        "passed",
+        "succeeded",
+        "finished",
+        "written",
+        "installed",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+    {
+        Tone::Success
+    } else if t.ends_with('%') {
+        Tone::Progress
+    } else if t
+        .split_once(". ")
+        .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'))
+    {
+        Tone::Section // Yosys pass headings such as "2.1. Executing ..."
+    } else {
+        Tone::Normal
+    }
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> Option<Color32> {
+    Some(Color32::from_rgb(r, g, b))
+}
+
+/// Colour per Tone (in enum order); None keeps the theme's text colour.
+const LOG_COLORS: [Option<Color32>; 7] = [
+    rgb(225, 80, 80),
+    rgb(215, 165, 40),
+    rgb(90, 200, 255),
+    rgb(70, 180, 90),
+    rgb(150, 170, 255),
+    rgb(150, 150, 150),
+    None,
+];
+
 const GREEN: Color32 = Color32::from_rgb(70, 180, 90);
 
 fn main() -> eframe::Result<()> {
@@ -202,7 +267,7 @@ impl App {
                 self.settings.last_project = Some(path);
                 self.reset_view();
             }
-            Err(e) => self.notice = Some(e.to_string()),
+            Err(e) => self.notice = Some(format!("✖ {e}")),
         }
     }
 
@@ -344,7 +409,7 @@ impl App {
                 true
             }
             Err(e) => {
-                self.notice = Some(format!("Could not save: {e}"));
+                self.notice = Some(format!("✖ Could not save: {e}"));
                 false
             }
         }
@@ -473,6 +538,14 @@ impl App {
         }
     }
 
+    /// Where file pickers start: the folder of the last HDL or UCF file picked, else the project root.
+    fn pick_dir(&self) -> PathBuf {
+        let last = self.project.sources.last().or(self.project.constraints.as_ref());
+        last.and_then(|f| f.parent())
+            .map(|d| self.project.root.join(d))
+            .unwrap_or_else(|| self.project.root.clone())
+    }
+
     fn save_mcs(&mut self) {
         let Some(bit) = self.current_bitstream() else { return };
         let Some(out) = rfd::FileDialog::new()
@@ -497,7 +570,7 @@ impl App {
         })();
         self.notice = Some(match result {
             Ok(()) => format!("Saved {}", out.display()),
-            Err(e) => format!("Could not write the .mcs: {e}"),
+            Err(e) => format!("✖ Could not write the .mcs: {e}"),
         });
     }
 
@@ -620,7 +693,7 @@ impl App {
                 }
                 if ui.button("Add HDL files…").clicked() {
                     if let Some(files) = rfd::FileDialog::new()
-                        .set_directory(&self.project.root)
+                        .set_directory(self.pick_dir())
                         .add_filter("HDL sources", &["vhd", "vhdl", "v"])
                         .pick_files()
                     {
@@ -641,7 +714,7 @@ impl App {
                 ui.label(RichText::new(text).monospace());
                 if ui.button("Choose .ucf…").clicked() {
                     if let Some(f) = rfd::FileDialog::new()
-                        .set_directory(&self.project.root)
+                        .set_directory(self.pick_dir())
                         .add_filter("UCF constraints", &["ucf"])
                         .pick_file()
                     {
@@ -859,14 +932,10 @@ impl App {
                 if ui.button("Cancel").clicked() {
                     run.cancel.cancel();
                 }
-                ui.add(egui::Spinner::new());
                 if let Some((name, i, n)) = run.stage {
-                    ui.add(egui::ProgressBar::new(i as f32 / n as f32).desired_width(160.0).text(format!(
-                        "{}/{} {name}",
-                        i + 1,
-                        n
-                    )));
+                    ui.label(format!("{}/{} {name}", i + 1, n));
                 }
+                ui.add(egui::Spinner::new());
                 ui.weak(format!("{:.0}s", run.started.elapsed().as_secs_f64()));
                 ctx.request_repaint_after(std::time::Duration::from_millis(250));
             }
@@ -933,7 +1002,7 @@ impl App {
                         if i > 0 {
                             ui.weak("·");
                         }
-                        ui.weak(format!("{}: {value}", label.trim_start_matches("Number of ")));
+                        ui.label(format!("{}: {value}", label.trim_start_matches("Number of ")));
                     }
                 });
                 match s.timing_met {
@@ -966,7 +1035,13 @@ impl App {
             None => {}
         }
         if let Some(n) = &self.notice {
-            ui.weak(n);
+            if n.starts_with('⚠') {
+                ui.label(RichText::new(n).color(ORANGE));
+            } else if n.starts_with('✖') {
+                ui.label(RichText::new(n).color(RED));
+            } else {
+                ui.label(n);
+            }
         }
     }
 
@@ -988,12 +1063,15 @@ impl App {
             self.log.len(),
             |ui, range| {
                 for (kind, line) in &self.log[range] {
-                    let text = RichText::new(line).monospace();
-                    ui.label(match kind {
-                        LineKind::Error => text.color(RED),
-                        LineKind::Warning => text.color(YELLOW),
-                        LineKind::Normal => text,
-                    });
+                    let tone = tone(*kind, line);
+                    let mut text = RichText::new(line).monospace();
+                    if let Some(c) = LOG_COLORS[tone as usize] {
+                        text = text.color(c);
+                    }
+                    if tone == Tone::Header {
+                        text = text.strong();
+                    }
+                    ui.label(text);
                 }
             },
         );
@@ -1041,35 +1119,38 @@ impl eframe::App for App {
         }
 
         egui::TopBottomPanel::top("menu").show(ctx, |ui| self.menu(ui));
-        egui::TopBottomPanel::bottom("log")
-            .resizable(true)
-            .default_height(170.0)
-            .min_height(80.0)
-            .show(ctx, |ui| self.log_panel(ui));
-        // The buttons and the build result stay visible above the log, however long the
-        // list of problems in the scrolling part gets.
-        egui::TopBottomPanel::bottom("actions").show(ctx, |ui| {
+        // The form takes only the height it needs (scrolling past ~55% of the window); the
+        // buttons sit right below it and the log fills whatever space is left.
+        egui::TopBottomPanel::top("form").show(ctx, |ui| {
+            let max = ctx.screen_rect().height() * 0.55;
+            egui::ScrollArea::vertical()
+                .max_height(max)
+                .min_scrolled_height(max)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if self.project.sources.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "Drop your .vhd and .ucf files here, or open a nexys.toml project.",
+                            )
+                            .italics(),
+                        );
+                        ui.add_space(6.0);
+                    }
+                    self.design_section(ui);
+                    ui.add_space(8.0);
+                    self.options_section(ui);
+                    ui.add_space(8.0);
+                    ui.separator();
+                    self.checks_section(ui);
+                });
+        });
+        egui::TopBottomPanel::top("actions").show(ctx, |ui| {
             ui.add_space(4.0);
             self.actions_section(ui, ctx);
             ui.add_space(2.0);
         });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                if self.project.sources.is_empty() {
-                    ui.label(
-                        RichText::new("Drop your .vhd and .ucf files here, or open a nexys.toml project.")
-                            .italics(),
-                    );
-                    ui.add_space(6.0);
-                }
-                self.design_section(ui);
-                ui.add_space(8.0);
-                self.options_section(ui);
-                ui.add_space(8.0);
-                ui.separator();
-                self.checks_section(ui);
-            });
-        });
+        egui::CentralPanel::default().show(ctx, |ui| self.log_panel(ui));
         self.unsaved_dialog(ctx);
         self.password_dialog(ctx);
     }
@@ -1086,4 +1167,21 @@ fn display_rel(root: &Path, p: &Path) -> String {
 fn open_folder(dir: &Path) {
     let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
     let _ = std::process::Command::new(program).arg(dir).spawn();
+}
+
+#[cfg(test)]
+mod log_tone_tests {
+    use super::*;
+
+    #[test]
+    fn classifies_log_lines() {
+        let t = |l: &str| tone(LineKind::classify(l), l);
+        assert!(t("error: no HDL source files") == Tone::Error);
+        assert!(t("Warning: Shift register inference not yet supported") == Tone::Warning);
+        assert!(t("==> [1/2] Synthesize (GHDL + Yosys)") == Tone::Header);
+        assert!(t("FPGA configured (DONE is high)") == Tone::Success);
+        assert!(t("Loading the FPGA: 46%") == Tone::Progress);
+        assert!(t("2.1. Executing Verilog-2005 frontend") == Tone::Section);
+        assert!(t("Erasing the xcf04s") == Tone::Normal);
+    }
 }
