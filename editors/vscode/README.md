@@ -41,6 +41,10 @@ Open the folder with your `.vhd` and `.ucf` files (*File → Open Folder…*).
    (or ⚡ in the status bar). Use **Open Nexys: Write to Platform Flash** to keep the
    design on the board after power-off (with the board's MODE jumper on ROM).
 
+To simulate, open a testbench file (named `tb_*.vhd` or `*_tb.vhd`) and press its ▷ button, or
+run **Open Nexys: Simulate Testbench**. Failed `assert`s land in the *Problems* panel; *Open
+waveform* starts Surfer or GTKWave when one is installed.
+
 You can also right-click a `.bit` file in the Explorer to program it.
 
 ## All commands
@@ -52,6 +56,7 @@ Open the Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) and typ
 |---|---|
 | Build Bitstream | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> |
 | Check Design | run the checks without building |
+| Simulate Testbench | runs the testbench with GHDL; needs `open-nexys` 0.7 or later |
 | Program FPGA (USB) | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>; lost at power-off |
 | Write to Platform Flash (USB) | kept after power-off |
 | Make Platform Flash Image (.mcs) | for other programming tools |

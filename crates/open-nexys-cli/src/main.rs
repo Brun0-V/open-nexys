@@ -85,6 +85,8 @@ enum Cmd {
     Build(BuildArgs),
     /// Only run the fast checks (sources, top entity, UCF vs. ports and pins)
     Check(InputArgs),
+    /// Run a VHDL testbench with GHDL and open the waveform
+    Sim(SimArgs),
     /// Show which toolchains were found
     Doctor(ToolArgs),
     /// Create a nexys.toml from the .vhd/.ucf files in a directory
@@ -253,6 +255,24 @@ struct BuildArgs {
     quiet: bool,
 }
 
+#[derive(Args)]
+struct SimArgs {
+    #[command(flatten)]
+    input: InputArgs,
+    /// Testbench entity (default: `[sim] top`, else the only testbench in the sources)
+    #[arg(short = 'b', long, value_name = "ENTITY")]
+    testbench: Option<String>,
+    /// How long to simulate, e.g. 500us or 2ms (default: `[sim] stop_time`, else 1ms)
+    #[arg(long, value_name = "TIME")]
+    stop_time: Option<String>,
+    /// Do not open a waveform viewer
+    #[arg(long)]
+    no_view: bool,
+    /// Only print warnings, errors and the result
+    #[arg(short, long)]
+    quiet: bool,
+}
+
 #[derive(Args, Clone, Default)]
 struct ToolArgs {
     /// Toolchain backend
@@ -298,6 +318,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Cmd::Build(args) => cmd_build(args),
         Cmd::Check(input) => cmd_check(input),
+        Cmd::Sim(args) => cmd_sim(args),
         Cmd::Doctor(tools) => cmd_doctor(tools),
         Cmd::Init { dir, top, force } => cmd_init(&dir, top, force),
         Cmd::Info { bitfile } => cmd_info(&bitfile),
@@ -448,25 +469,7 @@ fn cmd_build(args: BuildArgs) -> Result<ExitCode, String> {
     if json_mode() {
         return build_json(&project, &tools, cancel, started);
     }
-    let mut on_event = |ev: BuildEvent| match ev {
-        BuildEvent::StageStarted { name, index, total } => {
-            println!("{CYAN}[{}/{}] {name}{CYAN:#}", index + 1, total);
-        }
-        BuildEvent::Output { line, kind } => match kind {
-            LineKind::Error => eprintln!("{RED}{line}{RED:#}"),
-            LineKind::Warning => eprintln!("{YELLOW}{line}{YELLOW:#}"),
-            LineKind::Normal if !quiet => println!("{DIM}{line}{DIM:#}"),
-            LineKind::Normal => {}
-        },
-        BuildEvent::StageFinished { .. } => {}
-        BuildEvent::Info(msg) => {
-            if !quiet {
-                println!("{msg}");
-            }
-        }
-        BuildEvent::Notice(msg) => eprintln!("{YELLOW}note:{YELLOW:#} {msg}"),
-    };
-
+    let mut on_event = |ev| print_event(quiet, ev);
     match backend::check_and_build(&project, &tools, cancel, &mut on_event) {
         Ok(outcome) => {
             let _ = std::io::stdout().flush();
@@ -513,6 +516,96 @@ fn cmd_build(args: BuildArgs) -> Result<ExitCode, String> {
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+fn print_event(quiet: bool, ev: BuildEvent) {
+    match ev {
+        BuildEvent::StageStarted { name, index, total } => {
+            println!("{CYAN}[{}/{}] {name}{CYAN:#}", index + 1, total);
+        }
+        BuildEvent::Output { line, kind } => match kind {
+            LineKind::Error => eprintln!("{RED}{line}{RED:#}"),
+            LineKind::Warning => eprintln!("{YELLOW}{line}{YELLOW:#}"),
+            LineKind::Normal if !quiet => println!("{DIM}{line}{DIM:#}"),
+            LineKind::Normal => {}
+        },
+        BuildEvent::StageFinished { .. } => {}
+        BuildEvent::Info(msg) => {
+            if !quiet {
+                println!("{msg}");
+            }
+        }
+        BuildEvent::Notice(msg) => eprintln!("{YELLOW}note:{YELLOW:#} {msg}"),
+    }
+}
+
+fn cmd_sim(args: SimArgs) -> Result<ExitCode, String> {
+    use open_nexys_core::sim;
+    let project = load_project(&args.input)?;
+    let opts = sim::SimOptions { testbench: args.testbench, stop_time: args.stop_time };
+    let tools = ToolPaths::default();
+    let cancel = CancelToken::new();
+    let quiet = args.quiet;
+    let result = if json_mode() {
+        sim::simulate(&project, &tools, &opts, &cancel, &mut |ev| json_event(&project, "sim", ev))
+    } else {
+        sim::simulate(&project, &tools, &opts, &cancel, &mut |ev| print_event(quiet, ev))
+    };
+    let out = match result {
+        Ok(out) => out,
+        Err(BuildError::Precheck(diags)) if !json_mode() => {
+            print_diagnostics(&diags);
+            return Err("nothing was simulated".into());
+        }
+        Err(BuildError::Precheck(diags)) => {
+            for d in &diags {
+                emit_diagnostic(Some(&project), d, "sim");
+            }
+            let msg = diags.first().map(|d| d.message.clone()).unwrap_or_default();
+            return Err(msg);
+        }
+        Err(BuildError::StageFailed { hint, .. }) => {
+            return Err(hint.unwrap_or_else(|| "simulation failed".into()));
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    let viewer = if args.no_view || json_mode() { None } else { sim::find_viewer() };
+    if json_mode() {
+        emit(serde_json::json!({"event": "result", "ok": out.passed, "testbench": out.testbench,
+            "wave": out.wave.display().to_string(), "errors": out.errors, "warnings": out.warnings,
+            "viewer": sim::find_viewer().map(|v| v.display().to_string())}));
+    } else {
+        if out.passed {
+            println!(
+                "{GREEN}simulation passed{GREEN:#}: {} ({} warning{})",
+                out.testbench,
+                out.warnings,
+                plural(out.warnings)
+            );
+        } else {
+            println!(
+                "{RED}simulation failed{RED:#}: {} ({} error{}, {} warning{})",
+                out.testbench,
+                out.errors,
+                plural(out.errors),
+                out.warnings,
+                plural(out.warnings)
+            );
+        }
+        println!("waveform: {}", out.wave.display());
+        match &viewer {
+            Some(v) => {
+                if let Err(e) = sim::open_viewer(v, &out.wave) {
+                    eprintln!("{YELLOW}note:{YELLOW:#} could not start {}: {e}", v.display());
+                }
+            }
+            None if !args.no_view => println!(
+                "{DIM}no waveform viewer found; install Surfer (https://surfer-project.org) or GTKWave to look at it{DIM:#}"
+            ),
+            None => {}
+        }
+    }
+    Ok(if out.passed { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn cmd_doctor(tools: ToolArgs) -> Result<ExitCode, String> {
@@ -876,13 +969,10 @@ fn cmd_ip(ip: IpCmd) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn build_json(
-    project: &Project,
-    tools: &ToolPaths,
-    cancel: CancelToken,
-    started: std::time::Instant,
-) -> Result<ExitCode, String> {
-    let mut on_event = |ev: BuildEvent| match ev {
+/// One build or simulation event as JSON; tool messages with a file and line also become
+/// `diagnostic` events.
+fn json_event(project: &Project, source: &str, ev: BuildEvent) {
+    match ev {
         BuildEvent::StageStarted { name, index, total } => {
             emit(serde_json::json!({"event": "stage", "name": name, "index": index, "total": total}))
         }
@@ -893,7 +983,7 @@ fn build_json(
                 LineKind::Normal => "info",
             };
             if let Some(d) = open_nexys_core::diagnostics::parse_tool_line(&line) {
-                emit_diagnostic(Some(project), &d, "build");
+                emit_diagnostic(Some(project), &d, source);
             }
             emit(serde_json::json!({"event": "log", "level": level, "line": line}));
         }
@@ -904,7 +994,16 @@ fn build_json(
         BuildEvent::Notice(line) => {
             emit(serde_json::json!({"event": "log", "level": "warning", "notice": true, "line": line}))
         }
-    };
+    }
+}
+
+fn build_json(
+    project: &Project,
+    tools: &ToolPaths,
+    cancel: CancelToken,
+    started: std::time::Instant,
+) -> Result<ExitCode, String> {
+    let mut on_event = |ev| json_event(project, "build", ev);
     let result = backend::check_and_build(project, tools, cancel, &mut on_event);
     let seconds = started.elapsed().as_secs_f64();
     match result {

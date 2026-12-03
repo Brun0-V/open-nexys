@@ -73,6 +73,12 @@
         "icon": "$(check)"
       },
       {
+        "command": "openNexys.simulate",
+        "title": "Simulate Testbench",
+        "category": "Open Nexys",
+        "icon": "$(debug-alt)"
+      },
+      {
         "command": "openNexys.program",
         "title": "Program FPGA (USB)",
         "category": "Open Nexys",
@@ -129,6 +135,11 @@
         {
           "command": "openNexys.build",
           "when": "resourceExtname =~ /^\\.(vhd|vhdl|ucf)$/ || resourceFilename == nexys.toml",
+          "group": "navigation"
+        },
+        {
+          "command": "openNexys.simulate",
+          "when": "resourceFilename =~ /^tb_.*\\.vhdl?$|_tb\\.vhdl?$/i",
           "group": "navigation"
         }
       ],

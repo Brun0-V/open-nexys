@@ -15,6 +15,7 @@ pub mod ip;
 pub mod program;
 pub mod project;
 pub mod runner;
+pub mod sim;
 pub mod ucf;
 pub mod usbjtag;
 pub mod util;

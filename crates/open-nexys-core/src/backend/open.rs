@@ -94,11 +94,7 @@ enum VhdlFrontend {
 
 impl OpenBackend {
     fn ghdl(&self) -> Option<PathBuf> {
-        self.tools
-            .ghdl
-            .clone()
-            .or_else(|| std::env::var_os("OPEN_NEXYS_GHDL").map(PathBuf::from))
-            .or_else(|| find_tool_exe("ghdl"))
+        crate::sim::find_ghdl(&self.tools)
     }
 
     fn vhdl_frontend(&self, yosys: &Path) -> Option<VhdlFrontend> {

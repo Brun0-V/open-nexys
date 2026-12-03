@@ -48,6 +48,17 @@ export interface ResultEvent {
   file?: string;
   target?: string;
   booted?: boolean | null;
+  /** `sim` results. */
+  testbench?: string;
+  wave?: string;
+  viewer?: string | null;
+  errors?: number;
+}
+
+/** The first entity declared in VHDL source text, for simulating the testbench in that file. */
+export function firstEntity(text: string): string | undefined {
+  const noComments = text.replace(/--.*$/gm, "");
+  return /\bentity\s+([a-z][a-z0-9_]*)\s+is\b/i.exec(noComments)?.[1];
 }
 
 export interface ToolchainEvent {

@@ -65,3 +65,8 @@ test("every contributed command is registered in extension.ts", () => {
     assert.ok(src.includes(`reg("${c.command}"`), `${c.command} not registered`);
   }
 });
+
+test("firstEntity finds the testbench name", () => {
+  assert.strictEqual(p.firstEntity("-- entity old is\nentity Tb_Blinky is\nend;"), "Tb_Blinky");
+  assert.strictEqual(p.firstEntity("package x is end;"), undefined);
+});

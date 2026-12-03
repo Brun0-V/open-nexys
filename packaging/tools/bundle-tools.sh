@@ -73,6 +73,28 @@ linux-*)
     case "$lib" in "$SRC/lib/"*) cp -L "$lib" "$OUT/lib/" ;; esac
   done
   licenses yosys ghdl ghdl-yosys-plugin openfpgaloader libftdi libusb
+  # Simulation needs a standalone GHDL. The suite's is an LLVM build, which links every
+  # testbench with gcc; the mcode build runs it in memory. It wants glibc 2.38, so like the
+  # suite's tools it runs through the bundled loader and libraries.
+  GHDL_FILE="ghdl-mcode-$GHDL_VERSION-ubuntu24.04-x86_64.tar.gz"
+  fetch "https://github.com/ghdl/ghdl/releases/download/v$GHDL_VERSION/$GHDL_FILE" "$GHDL_FILE"
+  mkdir -p "$OUT/ghdl/bin" "$OUT/ghdl/libexec" "$OUT/ghdl/lib"
+  tar -xzf "$CACHE/$GHDL_FILE" -C "$OUT/ghdl" --strip-components=1 --wildcards '*/bin/ghdl' '*/lib/ghdl'
+  mv "$OUT/ghdl/bin/ghdl" "$OUT/ghdl/libexec/ghdl"
+  rm -rf "$OUT/ghdl/lib/ghdl/vendors" "$OUT/ghdl/lib/ghdl/bash_toolbox.sh"
+  "$SRC/lib/ld-linux-x86-64.so.2" --inhibit-cache --library-path "$SRC/lib" --list "$OUT/ghdl/libexec/ghdl" |
+    awk '$2 == "=>" { print $3 }' | while read -r lib; do
+    case "$lib" in "$SRC/lib/"*) cp -nL "$lib" "$OUT/lib/" ;; esac
+  done
+  cat > "$OUT/ghdl/bin/ghdl" <<'EOF'
+#!/bin/sh
+# GHDL (mcode) through the bundled loader, so it does not depend on the host's glibc.
+here="$(cd "$(dirname "$0")/.." && pwd)"
+tools="$(dirname "$here")"
+GHDL_PREFIX="${GHDL_PREFIX:-$here/lib/ghdl}" exec "$tools/lib/ld-linux-x86-64.so.2" \
+  --inhibit-cache --library-path "$tools/lib" "$here/libexec/ghdl" "$@"
+EOF
+  chmod +x "$OUT/ghdl/bin/ghdl"
   ;;
 windows-*)
   for t in yosys yosys-abc openFPGALoader; do cp "$SRC/bin/$t.exe" "$OUT/bin/"; done
@@ -124,11 +146,9 @@ Unmodified binaries from:
   OSS CAD Suite $OSS_DATE   https://github.com/YosysHQ/oss-cad-suite-build/releases/tag/$OSS_DATE
     Yosys, ABC, openFPGALoader$([ "${PLATFORM%%-*}" = linux ] && echo ", GHDL (Yosys plugin)") and the libraries they use
 EOF
-if [ "${PLATFORM%%-*}" = windows ]; then
-  cat >> "$OUT/README.txt" <<EOF
+cat >> "$OUT/README.txt" <<EOF
   GHDL $GHDL_VERSION (mcode)   https://github.com/ghdl/ghdl/releases/tag/v$GHDL_VERSION
 EOF
-fi
 cat >> "$OUT/README.txt" <<EOF
 
 Their licenses are in licenses/. Source code for each is available from the

@@ -1,3 +1,4 @@
+import * as cp from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
@@ -8,6 +9,7 @@ import {
   CliEvent,
   clockEntityName,
   DiagnosticEvent,
+  firstEntity,
   isVhdlIdentifier,
   parsePositiveInt,
   ResultEvent,
@@ -40,6 +42,7 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(vscode.commands.registerCommand(id, fn));
   reg("openNexys.build", () => build());
   reg("openNexys.check", () => check(true));
+  reg("openNexys.simulate", (uri?: vscode.Uri) => simulate(uri));
   reg("openNexys.program", (uri?: vscode.Uri) => program(uri, false));
   reg("openNexys.programFlash", (uri?: vscode.Uri) => program(uri, true));
   reg("openNexys.makeMcs", (uri?: vscode.Uri) => makeMcs(uri));
@@ -361,6 +364,88 @@ async function build(): Promise<void> {
         output.show(true);
       }
     });
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Simulation
+
+async function simulate(uri?: vscode.Uri): Promise<void> {
+  if (busy) {
+    void vscode.window.showInformationMessage("Open Nexys: a build or simulation is already running.");
+    return;
+  }
+  const dir = await requireProject();
+  if (!dir) {
+    return;
+  }
+  await vscode.workspace.saveAll(false);
+  const args = ["sim", "--no-view"];
+  // From a testbench file's ▷ button: simulate that file's entity.
+  const file = uri?.fsPath ?? vscode.window.activeTextEditor?.document.fileName;
+  if (uri && file && /\.vhdl?$/i.test(file)) {
+    const name = firstEntity(fs.readFileSync(file, "utf8"));
+    if (name) {
+      args.push("--testbench", name);
+    }
+  }
+  busy = true;
+  statusMain.text = "$(sync~spin) Simulating…";
+  output.clear();
+  let res;
+  try {
+    res = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: "Open Nexys: simulating", cancellable: true },
+      (progress, token) =>
+        cli.run(
+          args,
+          dir,
+          (e) => {
+            if (e.event === "stage") {
+              progress.report({ message: `${e.index + 1}/${e.total} ${e.name}` });
+              output.appendLine(`==> [${e.index + 1}/${e.total}] ${e.name}`);
+            } else if (e.event === "log") {
+              output.appendLine(e.line);
+            }
+          },
+          token,
+        ),
+    );
+  } finally {
+    busy = false;
+  }
+  applyDiagnostics(res.events, dir);
+  await refreshStatus();
+  if (res.cancelled) {
+    return;
+  }
+  const result = res.events.find((e): e is ResultEvent => e.event === "result");
+  if (!result) {
+    output.show(true);
+    void vscode.window.showErrorMessage(
+      "Open Nexys: simulation needs a newer open-nexys CLI (0.7 or later).",
+      "Download update",
+    ).then((p) => p && vscode.commands.executeCommand("openNexys.downloadCli"));
+    return;
+  }
+  if (!result.wave) {
+    output.show(true);
+    void vscode.window.showErrorMessage(`Open Nexys: ${result.error ?? "simulation failed"}`);
+    return;
+  }
+  const actions = result.viewer ? ["Open waveform", "Show log"] : ["Show log"];
+  const text = result.ok
+    ? `Open Nexys: simulation of ${result.testbench} passed.`
+    : `Open Nexys: simulation of ${result.testbench} failed (${result.errors ?? 0} error(s); see the Problems panel).`;
+  const show = result.ok ? vscode.window.showInformationMessage : vscode.window.showErrorMessage;
+  const pick = await show(
+    result.viewer ? text : `${text} Install Surfer or GTKWave to look at ${path.basename(result.wave)}.`,
+    ...actions,
+  );
+  if (pick === "Open waveform" && result.viewer) {
+    cp.spawn(result.viewer, [result.wave], { detached: true, stdio: "ignore" }).unref();
+  } else if (pick === "Show log") {
+    output.show(true);
   }
 }
 

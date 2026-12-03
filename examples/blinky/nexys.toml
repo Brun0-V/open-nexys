@@ -1,7 +1,7 @@
 [project]
 name = "blinky"
 top = "blinky"
-sources = ["blinky.vhd"]
+sources = ["blinky.vhd", "tb_blinky.vhd"]
 constraints = "nexys2.ucf"
 
 [build]

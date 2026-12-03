@@ -114,6 +114,8 @@ The [examples/blinky](examples/blinky) folder contains a complete project you ca
 4. Click **▶ Build bitstream**. A simple design typically takes about 20 seconds to build (a minute or more with ISE).
 5. Connect the board, switch it on, and click **⚡ Program FPGA**. On Linux, the first time you do this Open Nexys asks for your password to allow access to the board over USB.
 
+To simulate, add a testbench (an entity without ports) to the sources and click **▷ Simulate**. Open Nexys runs it with GHDL and reports failed `assert`s; **Open waveform** shows the signals if [Surfer](https://surfer-project.org) or GTKWave is installed.
+
 Use *File → Save project* to save your file list and settings to a `nexys.toml` file. You can then reopen the project without having to add your files again.
 
 ### Using the command line
@@ -123,6 +125,7 @@ Run the following commands from your project folder:
 ```sh
 open-nexys init        # Creates nexys.toml from the files in the folder
 open-nexys build       # Checks the design and generates the .bit file in build/
+open-nexys sim         # Runs the testbench and opens the waveform
 open-nexys program     # Programs the FPGA over USB
 ```
 
@@ -162,6 +165,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 |---|---|
 | `open-nexys build` | Checks the design and generates the `.bit` file. |
 | `open-nexys check` | Checks the design without running the toolchain. Takes about a second. |
+| `open-nexys sim` | Runs the testbench with GHDL, writes a waveform (`build/sim/<testbench>.ghw`) and opens it in Surfer or GTKWave if one is installed. Fails when an `assert` of severity `error` or `failure` fires. `--testbench NAME` picks one of several, `--stop-time 5ms` simulates longer (default 1 ms). |
 | `open-nexys program` | Programs the FPGA with the `.bit` file over USB. |
 | `open-nexys program --flash` | Writes the bitstream to flash memory so it loads at startup. |
 | `open-nexys init` | Creates a `nexys.toml` project file from the files in the folder. |
@@ -197,9 +201,13 @@ speed = "4"
 backend = "open"          # (default) or "ise"
 out_dir = "build"
 allow_unmatched_constraints = false   # true to keep a full master UCF with unused pins
+
+[sim]                     # Optional, for `open-nexys sim`
+top = "tb_blinky"         # Detected automatically when there is a single testbench
+stop_time = "1ms"         # How long to simulate
 ```
 
-Testbenches can be included in `sources`; Open Nexys automatically excludes them from the build.
+Testbenches can be included in `sources`; Open Nexys automatically excludes them from the build. [examples/blinky](examples/blinky) has one.
 
 ---
 

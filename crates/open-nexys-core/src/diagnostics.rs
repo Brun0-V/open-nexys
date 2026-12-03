@@ -75,6 +75,7 @@ pub fn has_errors(diags: &[Diagnostic]) -> bool {
 /// * ISE:   `ERROR:HDLCompiler:806 - "C:/p/top.vhd" Line 42: Syntax error near "end".`
 /// * ISE constraints: `ERROR:ConstraintSystem:59 - Constraint <...> [top.ucf(12)]: NET "x" not found.`
 /// * GHDL:  `top.vhd:42:5:error: msg` / `...:warning: msg`
+/// * GHDL simulation: `tb.vhd:12:9:@150ns:(assertion error): msg` (error/failure, warning)
 /// * Open Nexys: `error: top.ucf:12: msg`
 pub fn parse_tool_line(line: &str) -> Option<Diagnostic> {
     let t = line.trim();
@@ -152,6 +153,22 @@ pub fn parse_tool_line(line: &str) -> Option<Diagnostic> {
     if parts.len() == 5 {
         // Windows drive letters (`C:`) shift the fields by one.
         let (file, l, c, s, m) = (parts[0], parts[1], parts[2], parts[3], parts[4]);
+        // A simulation assert/report: the 4th field is the simulated time.
+        if let (Ok(n), Ok(_), Some(at)) = (l.parse::<usize>(), c.parse::<usize>(), s.strip_prefix('@')) {
+            let m = m.trim_start();
+            let (kind, msg) = m.strip_prefix('(').and_then(|r| r.split_once("):"))?;
+            let severity = match kind.rsplit(' ').next()? {
+                "error" | "failure" => Severity::Error,
+                "warning" => Severity::Warning,
+                _ => return None,
+            };
+            return Some(Diagnostic {
+                severity,
+                file: Some(file.into()),
+                line: Some(n),
+                message: format!("{} (at {at})", msg.trim()),
+            });
+        }
         if let (Ok(n), Ok(_), Some(severity)) = (l.parse::<usize>(), c.parse::<usize>(), sev_of(s)) {
             return Some(Diagnostic {
                 severity,
@@ -204,6 +221,12 @@ mod tests {
 
         let d = parse_tool_line("error: nexys2.ucf:30: net `sw<0>` is not a port").unwrap();
         assert_eq!((d.line, d.file.unwrap()), (Some(30), PathBuf::from("nexys2.ucf")));
+
+        let d = parse_tool_line("tb.vhd:5:50:@100ns:(assertion error): boom").unwrap();
+        assert_eq!((d.severity, d.line, d.message.as_str()), (Severity::Error, Some(5), "boom (at 100ns)"));
+        let d = parse_tool_line("C:/p/tb.vhd:5:9:@1us:(report warning): slow").unwrap();
+        assert_eq!((d.file.unwrap(), d.severity), (PathBuf::from("C:/p/tb.vhd"), Severity::Warning));
+        assert!(parse_tool_line("tb.vhd:5:34:@100ns:(report note): hello").is_none());
 
         assert!(parse_tool_line("Running ngdbuild...").is_none());
         assert!(parse_tool_line("ERROR: Module `foo' not found!").is_none());

@@ -9,6 +9,7 @@ use open_nexys_core::backend::{
     self, BackendKind, BuildError, BuildEvent, BuildOutcome, LineKind, ToolPaths, ToolchainStatus,
 };
 use open_nexys_core::project::{Analysis, Project, StartupClk, PROJECT_FILE_NAME};
+use open_nexys_core::sim::{self, SimOutcome};
 use open_nexys_core::{flash, program, CancelToken, Device, Severity};
 use serde::{Deserialize, Serialize};
 
@@ -106,6 +107,7 @@ struct Settings {
 enum Msg {
     Event(BuildEvent),
     Done(Result<BuildOutcome, BuildError>),
+    SimDone(Result<SimOutcome, BuildError>),
 }
 
 struct Running {
@@ -127,6 +129,7 @@ enum PendingAction {
 
 enum Outcome {
     Success(BuildOutcome, f64),
+    Simulated(SimOutcome, f64),
     Failed(String, Option<String>),
 }
 
@@ -465,6 +468,28 @@ impl App {
             Some(Running { rx, cancel, stage: None, started: std::time::Instant::now(), notice: None });
     }
 
+    fn start_sim(&mut self, ctx: &egui::Context) {
+        let project = self.project.clone();
+        let tools = self.tools();
+        let cancel = CancelToken::new();
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        let thread_cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let opts = sim::SimOptions::default();
+            let result = sim::simulate(&project, &tools, &opts, &thread_cancel, &mut |e| {
+                let _ = tx.send(Msg::Event(e));
+                ctx.request_repaint();
+            });
+            let _ = tx.send(Msg::SimDone(result));
+            ctx.request_repaint();
+        });
+        self.log.clear();
+        self.outcome = None;
+        self.running =
+            Some(Running { rx, cancel, stage: None, started: std::time::Instant::now(), notice: None });
+    }
+
     /// The bitstream the current project builds to, if it exists.
     fn current_bitstream(&self) -> Option<PathBuf> {
         let top = self.analysis.top.as_deref()?;
@@ -590,7 +615,8 @@ impl App {
                     self.log.push((LineKind::Warning, line));
                 }
                 Msg::Event(BuildEvent::StageFinished { .. }) => {}
-                Msg::Done(r) => done = Some(r),
+                Msg::Done(r) => done = Some(r.map(Ok)),
+                Msg::SimDone(r) => done = Some(r.map(Err)),
             }
         }
         if self.log.len() > MAX_LOG_LINES {
@@ -600,7 +626,8 @@ impl App {
         if let Some(result) = done {
             let secs = run.started.elapsed().as_secs_f64();
             self.outcome = Some(match result {
-                Ok(o) => Outcome::Success(o, secs),
+                Ok(Ok(o)) => Outcome::Success(o, secs),
+                Ok(Err(o)) => Outcome::Simulated(o, secs),
                 Err(BuildError::StageFailed { stage, code, errors, hint }) => {
                     let mut msg = format!(
                         "{stage} failed{}",
@@ -611,6 +638,7 @@ impl App {
                     }
                     Outcome::Failed(msg, hint)
                 }
+                Err(BuildError::Precheck(d)) if d.len() == 1 => Outcome::Failed(d[0].message.clone(), None),
                 Err(BuildError::Precheck(_)) => {
                     Outcome::Failed("The design has errors; see the checks above.".into(), None)
                 }
@@ -747,6 +775,31 @@ impl App {
                 }
             });
             ui.end_row();
+
+            let benches: Vec<String> =
+                self.analysis.scan.testbenches().iter().map(|e| e.name.clone()).collect();
+            if !benches.is_empty() || self.project.sim.top.is_some() {
+                ui.label("Testbench");
+                let current = match (&self.project.sim.top, benches.as_slice()) {
+                    (Some(t), _) => t.clone(),
+                    (None, [only]) => format!("auto ({only})"),
+                    (None, _) => "auto".into(),
+                };
+                egui::ComboBox::from_id_salt("testbench").selected_text(current).show_ui(ui, |ui| {
+                    if ui.selectable_label(self.project.sim.top.is_none(), "auto").clicked() {
+                        self.project.sim.top = None;
+                        changed = true;
+                    }
+                    for name in benches {
+                        let sel = self.project.sim.top.as_deref() == Some(name.as_str());
+                        if ui.selectable_label(sel, &name).clicked() {
+                            self.project.sim.top = Some(name);
+                            changed = true;
+                        }
+                    }
+                });
+                ui.end_row();
+            }
         });
         if changed {
             self.changed();
@@ -928,6 +981,21 @@ impl App {
             if build.clicked() {
                 self.start_build(ctx);
             }
+            let has_bench = self.project.sim.top.is_some() || !self.analysis.scan.testbenches().is_empty();
+            if ui
+                .add_enabled(
+                    !busy && has_bench,
+                    egui::Button::new("▷ Simulate").min_size([110.0, 30.0].into()),
+                )
+                .on_hover_text(if has_bench {
+                    "Run the testbench with GHDL and write a waveform"
+                } else {
+                    "Add a testbench (an entity without ports) to simulate"
+                })
+                .clicked()
+            {
+                self.start_sim(ctx);
+            }
             if let Some(run) = &self.running {
                 if ui.button("Cancel").clicked() {
                     run.cancel.cancel();
@@ -1024,6 +1092,44 @@ impl App {
                     }
                     None => {}
                 }
+            }
+            Some(Outcome::Simulated(o, secs)) => {
+                ui.add_space(4.0);
+                let (text, color) = if o.passed {
+                    (format!("✔ Simulation of {} passed in {secs:.0}s", o.testbench), GREEN)
+                } else {
+                    (
+                        format!(
+                            "✖ Simulation of {} failed: {} error{}",
+                            o.testbench,
+                            o.errors,
+                            if o.errors == 1 { "" } else { "s" }
+                        ),
+                        RED,
+                    )
+                };
+                ui.label(RichText::new(text).color(color).strong());
+                ui.horizontal(|ui| {
+                    if o.wave.is_file() {
+                        match sim::find_viewer() {
+                            Some(v) => {
+                                if ui.button("Open waveform").clicked() {
+                                    if let Err(e) = sim::open_viewer(&v, &o.wave) {
+                                        self.notice = Some(format!("✖ Could not start {}: {e}", v.display()));
+                                    }
+                                }
+                            }
+                            None => {
+                                ui.weak("Install Surfer or GTKWave to look at the waveform.");
+                            }
+                        }
+                        if ui.button("Open folder").clicked() {
+                            if let Some(dir) = o.wave.parent() {
+                                open_folder(dir);
+                            }
+                        }
+                    }
+                });
             }
             Some(Outcome::Failed(msg, hint)) => {
                 ui.add_space(4.0);

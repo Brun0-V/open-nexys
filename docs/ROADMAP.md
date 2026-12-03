@@ -24,6 +24,7 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] IP cores: DCM clock generator and block RAM/ROM with init files (`open-nexys ip`, see [IP_CORES.md](IP_CORES.md))
 - [x] VS Code extension (`editors/vscode`): commands, Problems-panel diagnostics, tasks, UCF highlighting, IP wizards
 - [x] Program-and-verify on real hardware (Nexys 2 500K, checked over JTAG boundary scan)
+- [x] Simulation: `open-nexys sim` runs a VHDL testbench with GHDL and writes a waveform
 - [ ] Optional ISE auto-install helper
 
 ## Stage B: fully open flow

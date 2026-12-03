@@ -99,6 +99,14 @@ impl DesignScan {
         free
     }
 
+    /// Testbenches: entities without ports that nothing instantiates.
+    pub fn testbenches(&self) -> Vec<&Entity> {
+        self.entities
+            .iter()
+            .filter(|e| e.ports.is_empty() && !self.instantiated.contains(&e.name.to_ascii_lowercase()))
+            .collect()
+    }
+
     /// Files that only hold testbenches for synthesis of `top`: every entity they declare
     /// is port-less, is not `top`, and is not instantiated anywhere. Synthesis tools that
     /// parse every listed file (XST) reject the simulation-only code in them

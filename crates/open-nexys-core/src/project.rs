@@ -16,6 +16,10 @@
 //! backend = "open"            # (default) or "ise"
 //! startup_clk = "jtag"        # or "cclk" when booting from Platform Flash
 //! out_dir = "build"
+//!
+//! [sim]                       # optional, for `open-nexys sim`
+//! top = "blinky_tb"           # detected when there is a single testbench
+//! stop_time = "2ms"           # default 1ms
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -78,6 +82,22 @@ impl Default for BuildSettings {
     }
 }
 
+/// `[sim]`: how `open-nexys sim` runs the testbench.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SimSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_time: Option<String>,
+}
+
+impl SimSettings {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct ProjectFile {
     project: ProjectSection,
@@ -85,6 +105,8 @@ struct ProjectFile {
     device: Device,
     #[serde(default)]
     build: BuildSettings,
+    #[serde(default, skip_serializing_if = "SimSettings::is_empty")]
+    sim: SimSettings,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -118,6 +140,7 @@ pub struct Project {
     pub constraints: Option<PathBuf>,
     pub device: Device,
     pub build: BuildSettings,
+    pub sim: SimSettings,
 }
 
 /// What [`Project::analyze`] found out about a design.
@@ -145,6 +168,7 @@ impl Project {
             constraints: None,
             device: Device::default(),
             build: BuildSettings::default(),
+            sim: SimSettings::default(),
         }
     }
 
@@ -168,6 +192,10 @@ impl Project {
             constraints: file.project.constraints.map(|p| absolutize(root, &p)),
             device: file.device,
             build: file.build,
+            sim: SimSettings {
+                top: file.sim.top.filter(|t| !t.trim().is_empty()),
+                stop_time: file.sim.stop_time.filter(|t| !t.trim().is_empty()),
+            },
         })
     }
 
@@ -183,6 +211,7 @@ impl Project {
             },
             device: self.device.clone(),
             build: self.build.clone(),
+            sim: self.sim.clone(),
         };
         toml::to_string_pretty(&file).expect("project serializes")
     }
@@ -339,10 +368,13 @@ mod tests {
             constraints = "nexys2.ucf"
             [build]
             startup_clk = "cclk"
+            [sim]
+            top = "top_tb"
         "#;
         let p = Project::from_toml(text, &root).unwrap();
         assert_eq!(p.sources[0], root.join("src/top.vhd"));
         assert_eq!(p.build.startup_clk, StartupClk::Cclk);
+        assert_eq!(p.sim.top.as_deref(), Some("top_tb"));
         assert_eq!(p.device, Device::nexys2_500k());
         assert_eq!(p.work_dir(), root.join("build"));
         assert_eq!(p.output_bit("top"), root.join("build").join("top.bit"));

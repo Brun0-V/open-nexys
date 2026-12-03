@@ -5,6 +5,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity blinky is
+    generic (
+        -- The LEDs show count bits SHIFT+7..SHIFT. 2^24 cycles at 50 MHz = 0.34 s per step;
+        -- the testbench uses a small value so the LEDs move within a few clocks.
+        SHIFT : natural := 24);
     port (
         clk : in  std_logic;                     -- 50 MHz on-board oscillator
         btn : in  std_logic;                     -- BTN0, active high
@@ -12,7 +16,7 @@ entity blinky is
 end blinky;
 
 architecture rtl of blinky is
-    signal count : unsigned(31 downto 0) := (others => '0');
+    signal count : unsigned(SHIFT + 7 downto 0) := (others => '0');
 begin
     process (clk)
     begin
@@ -25,6 +29,5 @@ begin
         end if;
     end process;
 
-    -- 2^24 cycles at 50 MHz = 0.34 s per step.
-    led <= std_logic_vector(count(31 downto 24));
+    led <= std_logic_vector(count(SHIFT + 7 downto SHIFT));
 end rtl;
