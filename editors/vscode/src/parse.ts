@@ -53,6 +53,18 @@ export interface ResultEvent {
   wave?: string;
   viewer?: string | null;
   errors?: number;
+  /** `rtl` results. */
+  svg?: string;
+  module?: string;
+  netlist?: string;
+}
+
+/** `rtl --list`: one per module of the design. */
+export interface ModuleEvent {
+  event: "module";
+  name: string;
+  top: boolean;
+  cells: number;
 }
 
 /** The first entity declared in VHDL source text, for simulating the testbench in that file. */
@@ -83,6 +95,7 @@ export type CliEvent =
   | ResultEvent
   | ToolchainEvent
   | ProgrammerEvent
+  | ModuleEvent
   | { event: "stage_done"; name: string; ok: boolean };
 
 /** Parse one line of `--json` output; non-JSON lines (e.g. a panic message) give `undefined`. */

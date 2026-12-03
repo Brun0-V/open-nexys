@@ -26,6 +26,7 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] Program-and-verify on real hardware (Nexys 2 500K, checked over JTAG boundary scan)
 - [x] Simulation: `open-nexys sim` runs a VHDL testbench with GHDL and writes a waveform
 - [x] Chip layout view in the GUI: placement and routing of open-flow builds (`build/<top>.layout.json`)
+- [x] RTL schematic (GUI, VS Code, `open-nexys rtl` to SVG): the design's cells and submodules wired up, from Yosys `prep`
 - [x] Windows programming without Adept: `open-nexys driver install` binds Windows' own WinUSB to the board (no signing, no driver package); the GUI offers it on first use
 - [ ] Hardware test of the Windows driver setup on clean Windows 10 and 11 machines
 - [ ] Optional ISE auto-install helper

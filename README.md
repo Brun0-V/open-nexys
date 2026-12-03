@@ -116,6 +116,8 @@ The [examples/blinky](examples/blinky) folder contains a complete project you ca
 
 To simulate, add a testbench (an entity without ports) to the sources and click **⏵ Simulate**. Open Nexys runs it with GHDL and reports failed `assert`s; **Open waveform** shows the signals if [Surfer](https://surfer-project.org) or GTKWave is installed.
 
+**RTL schematic** shows your design as you wrote it: the adders, comparators, multiplexers, registers and submodules, wired together, before they become LUTs and flip-flops. It needs no build (only the sources and a top entity). Click a box to follow its wires and see its parameters, double-click a submodule to open it, and type a name to find a signal. Clocks and signals used in many places are drawn as short named stubs instead of long wires.
+
 After a build with the open-source toolchain, **View layout** (or *View → Chip layout*) shows where each slice, block RAM and pin ended up on the chip and how the nets are routed between them. Type a name such as `led` to find a pin, cell or net; scroll to zoom and drag to move.
 
 Use *File → Save project* to save your file list and settings to a `nexys.toml` file. You can then reopen the project without having to add your files again.
@@ -168,6 +170,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 | `open-nexys build` | Checks the design and generates the `.bit` file. |
 | `open-nexys check` | Checks the design without running the toolchain. Takes about a second. |
 | `open-nexys sim` | Runs the testbench with GHDL, writes a waveform (`build/sim/<testbench>.ghw`) and opens it in Surfer or GTKWave if one is installed. Fails when an `assert` of severity `error` or `failure` fires. `--testbench NAME` picks one of several, `--stop-time 5ms` simulates longer (default 1 ms). |
+| `open-nexys rtl` | Draws the RTL schematic of the top entity as an SVG (`build/rtl/<top>.svg`). `--module NAME` draws a submodule, `--list` lists them. |
 | `open-nexys program` | Programs the FPGA with the `.bit` file over USB. |
 | `open-nexys program --flash` | Writes the bitstream to flash memory so it loads at startup. |
 | `open-nexys driver install` | Windows: sets up the board's USB driver for the built-in programmer (done for you the first time you program from the graphical interface). `driver status` shows it, `driver remove` undoes it. |

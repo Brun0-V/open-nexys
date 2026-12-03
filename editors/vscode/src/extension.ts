@@ -11,6 +11,7 @@ import {
   DiagnosticEvent,
   firstEntity,
   isVhdlIdentifier,
+  ModuleEvent,
   parsePositiveInt,
   ResultEvent,
 } from "./parse";
@@ -43,6 +44,7 @@ export function activate(context: vscode.ExtensionContext): void {
   reg("openNexys.build", () => build());
   reg("openNexys.check", () => check(true));
   reg("openNexys.simulate", (uri?: vscode.Uri) => simulate(uri));
+  reg("openNexys.rtlSchematic", () => rtlSchematic());
   reg("openNexys.program", (uri?: vscode.Uri) => program(uri, false));
   reg("openNexys.programFlash", (uri?: vscode.Uri) => program(uri, true));
   reg("openNexys.makeMcs", (uri?: vscode.Uri) => makeMcs(uri));
@@ -447,6 +449,102 @@ async function simulate(uri?: vscode.Uri): Promise<void> {
   } else if (pick === "Show log") {
     output.show(true);
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// RTL schematic
+
+let rtlPanel: vscode.WebviewPanel | undefined;
+
+/** Draw the design's RTL schematic (`open-nexys rtl`) in a panel; asks which module when there are several. */
+async function rtlSchematic(): Promise<void> {
+  if (busy) {
+    void vscode.window.showInformationMessage("Open Nexys: a build or simulation is already running.");
+    return;
+  }
+  const dir = await requireProject();
+  if (!dir) {
+    return;
+  }
+  await vscode.workspace.saveAll(false);
+  busy = true;
+  let res;
+  try {
+    res = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: "Open Nexys: reading the design (Yosys)" },
+      () =>
+        cli.run(["rtl", "--list"], dir, (e) => {
+          if (e.event === "log") {
+            output.appendLine(e.line);
+          }
+        }),
+    );
+    let result = res.events.find((e): e is ResultEvent => e.event === "result");
+    if (!result) {
+      void vscode.window
+        .showErrorMessage("Open Nexys: the RTL schematic needs a newer open-nexys CLI (0.8 or later).", "Download update")
+        .then((p) => p && vscode.commands.executeCommand("openNexys.downloadCli"));
+      return;
+    }
+    if (!result.ok) {
+      output.show(true);
+      void vscode.window.showErrorMessage(`Open Nexys: ${result.error ?? "could not read the design"}`);
+      return;
+    }
+    const modules = res.events.filter((e): e is ModuleEvent => e.event === "module");
+    let module = modules.find((m) => m.top)?.name;
+    if (modules.length > 1) {
+      const pick = await vscode.window.showQuickPick(
+        [...modules]
+          .sort((a, b) => Number(b.top) - Number(a.top))
+          .map((m) => ({ label: m.name, description: `${m.top ? "top · " : ""}${m.cells} cells` })),
+        { placeHolder: "Which module?" },
+      );
+      if (!pick) {
+        return;
+      }
+      module = pick.label;
+    }
+    res = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: "Open Nexys: drawing the RTL schematic" },
+      () => cli.run(["rtl", ...(module ? ["--module", module] : [])], dir, () => undefined),
+    );
+    result = res.events.find((e): e is ResultEvent => e.event === "result");
+    if (!result?.ok || !result.svg) {
+      output.show(true);
+      void vscode.window.showErrorMessage(`Open Nexys: ${result?.error ?? "could not draw the schematic"}`);
+      return;
+    }
+    showSvg(`RTL: ${result.module ?? module ?? "design"}`, fs.readFileSync(result.svg, "utf8"));
+  } finally {
+    busy = false;
+  }
+}
+
+function showSvg(title: string, svg: string): void {
+  if (!rtlPanel) {
+    rtlPanel = vscode.window.createWebviewPanel("openNexysRtl", title, vscode.ViewColumn.Beside, {
+      enableScripts: true,
+    });
+    rtlPanel.onDidDispose(() => (rtlPanel = undefined));
+  }
+  rtlPanel.title = title;
+  const nonce = Math.random().toString(36).slice(2);
+  rtlPanel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#fafafa}#v{transform-origin:0 0;cursor:grab}
+#h{position:fixed;right:8px;bottom:6px;font:11px sans-serif;color:#666;background:#fffd;padding:2px 6px;border-radius:4px}</style>
+</head><body><div id="v">${svg}</div><div id="h">scroll to zoom, drag to move, hover for details</div>
+<script nonce="${nonce}">
+const v=document.getElementById('v');let s=1,x=0,y=0,d=null;
+const svg=v.querySelector('svg');const w=svg.width.baseVal.value,h=svg.height.baseVal.value;
+s=Math.min(innerWidth/w,innerHeight/h,1.5);x=(innerWidth-w*s)/2;y=(innerHeight-h*s)/2;
+const put=()=>v.style.transform='translate('+x+'px,'+y+'px) scale('+s+')';put();
+addEventListener('wheel',e=>{e.preventDefault();const k=Math.exp(-e.deltaY/600);x=e.clientX-(e.clientX-x)*k;y=e.clientY-(e.clientY-y)*k;s*=k;put();},{passive:false});
+addEventListener('mousedown',e=>{d=[e.clientX-x,e.clientY-y];});addEventListener('mouseup',()=>d=null);
+addEventListener('mousemove',e=>{if(d){x=e.clientX-d[0];y=e.clientY-d[1];put();}});
+</script></body></html>`;
+  rtlPanel.reveal(vscode.ViewColumn.Beside, true);
 }
 
 // ---------------------------------------------------------------------------------------

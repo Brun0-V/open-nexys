@@ -79,6 +79,12 @@
         "icon": "$(debug-alt)"
       },
       {
+        "command": "openNexys.rtlSchematic",
+        "title": "Show RTL Schematic",
+        "category": "Open Nexys",
+        "icon": "$(type-hierarchy)"
+      },
+      {
         "command": "openNexys.program",
         "title": "Program FPGA (USB)",
         "category": "Open Nexys",

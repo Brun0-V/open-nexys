@@ -87,6 +87,8 @@ enum Cmd {
     Check(InputArgs),
     /// Run a VHDL testbench with GHDL and open the waveform
     Sim(SimArgs),
+    /// Draw the RTL schematic (adders, muxes, registers, submodules wired up) as an SVG
+    Rtl(RtlArgs),
     /// Show which toolchains were found
     Doctor(ToolArgs),
     /// Create a nexys.toml from the .vhd/.ucf files in a directory
@@ -286,6 +288,21 @@ struct SimArgs {
     quiet: bool,
 }
 
+#[derive(Args)]
+struct RtlArgs {
+    #[command(flatten)]
+    input: InputArgs,
+    /// Module to draw (default: the top entity). `--list` shows them.
+    #[arg(short, long)]
+    module: Option<String>,
+    /// Output file (default: `<out_dir>/rtl/<module>.svg`)
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// List the design's modules instead of drawing one
+    #[arg(long)]
+    list: bool,
+}
+
 #[derive(Args, Clone, Default)]
 struct ToolArgs {
     /// Toolchain backend
@@ -337,6 +354,7 @@ fn main() -> ExitCode {
         Cmd::Build(args) => cmd_build(args),
         Cmd::Check(input) => cmd_check(input),
         Cmd::Sim(args) => cmd_sim(args),
+        Cmd::Rtl(args) => cmd_rtl(args),
         Cmd::Doctor(tools) => cmd_doctor(tools),
         Cmd::Init { dir, top, force } => cmd_init(&dir, top, force),
         Cmd::Info { bitfile } => cmd_info(&bitfile),
@@ -556,6 +574,65 @@ fn print_event(quiet: bool, ev: BuildEvent) {
         }
         BuildEvent::Notice(msg) => eprintln!("{YELLOW}note:{YELLOW:#} {msg}"),
     }
+}
+
+fn cmd_rtl(args: RtlArgs) -> Result<ExitCode, String> {
+    use open_nexys_core::rtl;
+    let project = load_project(&args.input)?;
+    let analysis = project.analyze();
+    let top = analysis.top.clone().ok_or("no top entity found; set `top` in nexys.toml")?;
+    let cancel = CancelToken::new();
+    let tools = ToolPaths::default();
+    let result = rtl::export(&project, &tools, &top, &cancel, &mut |ev| {
+        if json_mode() {
+            json_event(&project, "rtl", ev)
+        } else {
+            print_event(true, ev)
+        }
+    });
+    let path = match result {
+        Ok(p) => p,
+        Err(BuildError::StageFailed { errors, .. }) => {
+            return Err(errors.first().cloned().unwrap_or_else(|| "Yosys could not read the design".into()))
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    let nl = rtl::Netlist::load(&path)?;
+    if args.list {
+        for (name, m) in &nl.modules {
+            let mark = if *name == nl.top { " (top)" } else { "" };
+            if json_mode() {
+                emit(
+                    serde_json::json!({"event": "module", "name": name, "top": *name == nl.top, "cells": m.cells.len()}),
+                );
+            } else {
+                println!("{name}{mark}: {} cells", m.cells.len());
+            }
+        }
+        if json_mode() {
+            emit(serde_json::json!({"event": "result", "ok": true, "netlist": path.display().to_string()}));
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let module = args.module.unwrap_or_else(|| nl.top.clone());
+    let sch = rtl::Schematic::layout(&nl, &module)?;
+    let out = args.output.unwrap_or_else(|| path.with_file_name(format!("{module}.svg")));
+    std::fs::write(&out, sch.to_svg()).map_err(|e| format!("writing {}: {e}", out.display()))?;
+    if json_mode() {
+        emit(serde_json::json!({"event": "result", "ok": true, "svg": out.display().to_string(),
+            "netlist": path.display().to_string(), "module": module}));
+    } else {
+        println!(
+            "{GREEN}RTL schematic of {module}{GREEN:#}: {} ({} cells, {} wires)",
+            out.display(),
+            sch.nodes
+                .iter()
+                .filter(|n| matches!(n.kind, rtl::NodeKind::Cell | rtl::NodeKind::Instance))
+                .count(),
+            sch.wires.len()
+        );
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_sim(args: SimArgs) -> Result<ExitCode, String> {

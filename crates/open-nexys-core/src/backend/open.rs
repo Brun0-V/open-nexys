@@ -93,6 +93,171 @@ enum VhdlFrontend {
 }
 
 impl OpenBackend {
+    /// Copy the sources into `work/src` and write the Yosys commands that read them (VHDL
+    /// through the GHDL plugin, or through a standalone GHDL that writes Verilog first), for
+    /// `top`. Shared by the build and the RTL schematic export.
+    fn read_design(
+        &self,
+        yosys: &Path,
+        project: &crate::project::Project,
+        top: &str,
+        work: &Path,
+        stage: &'static str,
+        events: &mut dyn FnMut(BuildEvent),
+    ) -> Result<DesignInput, BuildError> {
+        // Yosys passes quotes through to GHDL, so file names cannot be quoted. Copy the
+        // sources next to the script under names without spaces or special characters.
+        let src_dir = work.join("src");
+        let _ = fs::remove_dir_all(&src_dir);
+        fs::create_dir_all(&src_dir)
+            .map_err(|e| BuildError::io(format!("creating {}", src_dir.display()), e))?;
+        // (copy name, original path): error messages are mapped back to the user's files.
+        let mut copies: Vec<(String, String)> = Vec::new();
+        let mut vhdl = Vec::new();
+        let mut verilog = Vec::new();
+        for (i, p) in project.sources.iter().enumerate() {
+            let stem: String = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' { c } else { '_' })
+                .collect();
+            let name = format!("src/{i:02}_{stem}");
+            fs::copy(p, work.join(&name))
+                .map_err(|e| BuildError::io(format!("copying {}", p.display()), e))?;
+            copies.push((name.clone(), p.display().to_string()));
+            if is_vhdl(p) {
+                vhdl.push(name)
+            } else {
+                verilog.push(name)
+            }
+        }
+        let frontend = if vhdl.is_empty() {
+            None
+        } else {
+            Some(self.vhdl_frontend(yosys).ok_or_else(|| {
+                BuildError::ToolchainMissing(
+                    "no way to read VHDL: Yosys has no `ghdl` plugin and no `ghdl` was found. Install \
+                     GHDL (https://github.com/ghdl/ghdl/releases) and put it on PATH or set OPEN_NEXYS_GHDL"
+                        .into(),
+                )
+            })?)
+        };
+
+        let mut errors = Vec::new();
+        let mut warnings = 0usize;
+
+        let mut script = String::new();
+        for v in &verilog {
+            script.push_str(&format!("read_verilog {v}\n"));
+        }
+        match &frontend {
+            Some(VhdlFrontend::Plugin(_)) => {
+                script.push_str(&format!("ghdl --std=08 -fsynopsys {} -e {top}\n", vhdl.join(" ")));
+            }
+            Some(VhdlFrontend::Standalone(ghdl)) => {
+                let out_v = format!("{top}_ghdl.v");
+                let mut cmd = tool_command(ghdl);
+                cmd.args(["--synth", "--std=08", "-fsynopsys", "--out=verilog"])
+                    .args(&vhdl)
+                    .args(["-e", top])
+                    .current_dir(work)
+                    .stdin(std::process::Stdio::null());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+                }
+                let out =
+                    cmd.output().map_err(|e| BuildError::io(format!("running {}", ghdl.display()), e))?;
+                for line in String::from_utf8_lossy(&out.stderr).lines() {
+                    let line = map_paths(&copies, line.to_string());
+                    let kind = if line.contains(":error:") || line.contains("error:") {
+                        LineKind::Error
+                    } else {
+                        LineKind::classify(&line)
+                    };
+                    match kind {
+                        LineKind::Error => errors.push(line.clone()),
+                        LineKind::Warning => warnings += 1,
+                        LineKind::Normal => {}
+                    }
+                    events(BuildEvent::Output { line, kind });
+                }
+                if !out.status.success() {
+                    events(BuildEvent::StageFinished { name: stage, ok: false });
+                    return Err(BuildError::StageFailed {
+                        stage,
+                        code: out.status.code(),
+                        errors,
+                        hint: Some("GHDL could not synthesize the VHDL; see the first error above.".into()),
+                    });
+                }
+                fs::write(work.join(&out_v), &out.stdout)
+                    .map_err(|e| BuildError::io(format!("writing {out_v}"), e))?;
+                script.push_str(&format!("read_verilog {out_v}\n"));
+            }
+            None => {}
+        }
+        Ok(DesignInput {
+            script,
+            ghdl_module: matches!(frontend, Some(VhdlFrontend::Plugin(true))),
+            copies,
+            errors,
+            warnings,
+        })
+    }
+
+    /// Read the design the way the build does, stop before technology mapping (`prep`: the
+    /// adders, muxes, registers and submodules as written, hierarchy kept) and write it as
+    /// Yosys JSON to `<out_dir>/rtl/<top>.rtl.json`. Used for the RTL schematic.
+    pub fn export_rtl(
+        &self,
+        project: &crate::project::Project,
+        top: &str,
+        cancel: &CancelToken,
+        events: &mut dyn FnMut(BuildEvent),
+    ) -> Result<PathBuf, BuildError> {
+        let yosys = self.yosys().ok_or_else(|| {
+            BuildError::ToolchainMissing(
+                "the RTL schematic needs Yosys (included in the Open Nexys downloads, or OSS CAD Suite)"
+                    .into(),
+            )
+        })?;
+        let work = project.work_dir().join("rtl");
+        fs::create_dir_all(&work).map_err(|e| BuildError::io(format!("creating {}", work.display()), e))?;
+        let stage = "RTL netlist (GHDL + Yosys)";
+        events(BuildEvent::StageStarted { name: stage, index: 0, total: 1 });
+        let DesignInput { mut script, ghdl_module, copies, mut errors, .. } =
+            self.read_design(&yosys, project, top, &work, stage, events)?;
+        let out = format!("{top}.rtl.json");
+        script.push_str(&format!("prep -top {top}\nwrite_json {out}\n"));
+        fs::write(work.join("rtl.ys"), &script).map_err(|e| BuildError::io("writing rtl.ys", e))?;
+        let mut cmd = tool_command(&yosys);
+        if ghdl_module {
+            cmd.args(["-m", "ghdl"]);
+        }
+        cmd.args(["-q", "-l", "yosys.log", "-s", "rtl.ys"]).current_dir(&work);
+        let status = run_streaming(cmd, cancel, &mut |line| {
+            let line = map_paths(&copies, line);
+            let kind = LineKind::classify(&line);
+            if kind == LineKind::Error {
+                errors.push(line.clone());
+            }
+            events(BuildEvent::Output { line, kind });
+        })
+        .map_err(|e| match e {
+            RunError::Cancelled => BuildError::Cancelled,
+            e => BuildError::io("running yosys", std::io::Error::other(e.to_string())),
+        })?;
+        events(BuildEvent::StageFinished { name: stage, ok: status.success() });
+        if !status.success() {
+            return Err(BuildError::StageFailed { stage, code: status.code(), errors, hint: None });
+        }
+        Ok(work.join(out))
+    }
+
     fn ghdl(&self) -> Option<PathBuf> {
         crate::sim::find_ghdl(&self.tools)
     }
@@ -200,6 +365,26 @@ fn read_ucf(path: &std::path::Path) -> Result<UcfSettings, BuildError> {
     Ok(out)
 }
 
+/// The sources read into Yosys: see [`OpenBackend::read_design`].
+struct DesignInput {
+    script: String,
+    /// Yosys needs `-m ghdl`.
+    ghdl_module: bool,
+    /// (copy under `work`, the user's file), to put the user's file names back into messages.
+    copies: Vec<(String, String)>,
+    errors: Vec<String>,
+    warnings: usize,
+}
+
+fn map_paths(copies: &[(String, String)], mut line: String) -> String {
+    for (copy, orig) in copies {
+        if line.contains(copy.as_str()) {
+            line = line.replace(copy.as_str(), orig);
+        }
+    }
+    line
+}
+
 impl Backend for OpenBackend {
     fn kind(&self) -> BackendKind {
         BackendKind::Open
@@ -288,112 +473,12 @@ impl Backend for OpenBackend {
         const STAGES: usize = 2;
 
         // --- synthesis -------------------------------------------------------------------
-        // Yosys passes quotes through to GHDL, so file names cannot be quoted. Copy the
-        // sources next to the script under names without spaces or special characters.
-        let src_dir = work.join("src");
-        let _ = fs::remove_dir_all(&src_dir);
-        fs::create_dir_all(&src_dir)
-            .map_err(|e| BuildError::io(format!("creating {}", src_dir.display()), e))?;
-        // (copy name, original path): error messages are mapped back to the user's files.
-        let mut copies: Vec<(String, String)> = Vec::new();
-        let mut vhdl = Vec::new();
-        let mut verilog = Vec::new();
-        for (i, p) in project.sources.iter().enumerate() {
-            let stem: String = p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' { c } else { '_' })
-                .collect();
-            let name = format!("src/{i:02}_{stem}");
-            fs::copy(p, work.join(&name))
-                .map_err(|e| BuildError::io(format!("copying {}", p.display()), e))?;
-            copies.push((name.clone(), p.display().to_string()));
-            if is_vhdl(p) {
-                vhdl.push(name)
-            } else {
-                verilog.push(name)
-            }
-        }
-        let frontend = if vhdl.is_empty() {
-            None
-        } else {
-            Some(self.vhdl_frontend(&yosys).ok_or_else(|| {
-                BuildError::ToolchainMissing(
-                    "no way to read VHDL: Yosys has no `ghdl` plugin and no `ghdl` was found. Install \
-                     GHDL (https://github.com/ghdl/ghdl/releases) and put it on PATH or set OPEN_NEXYS_GHDL"
-                        .into(),
-                )
-            })?)
-        };
-        let map_paths = |line: String| {
-            let mut line = line;
-            for (copy, orig) in &copies {
-                if line.contains(copy.as_str()) {
-                    line = line.replace(copy.as_str(), orig);
-                }
-            }
-            line
-        };
-
         let stage = "Synthesize (GHDL + Yosys)";
         events(BuildEvent::StageStarted { name: stage, index: 0, total: STAGES });
-        let mut errors = Vec::new();
-        let mut warnings = 0usize;
 
-        let mut script = String::new();
-        for v in &verilog {
-            script.push_str(&format!("read_verilog {v}\n"));
-        }
-        match &frontend {
-            Some(VhdlFrontend::Plugin(_)) => {
-                script.push_str(&format!("ghdl --std=08 -fsynopsys {} -e {top}\n", vhdl.join(" ")));
-            }
-            Some(VhdlFrontend::Standalone(ghdl)) => {
-                let out_v = format!("{top}_ghdl.v");
-                let mut cmd = tool_command(ghdl);
-                cmd.args(["--synth", "--std=08", "-fsynopsys", "--out=verilog"])
-                    .args(&vhdl)
-                    .args(["-e", top.as_str()])
-                    .current_dir(&work)
-                    .stdin(std::process::Stdio::null());
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-                }
-                let out =
-                    cmd.output().map_err(|e| BuildError::io(format!("running {}", ghdl.display()), e))?;
-                for line in String::from_utf8_lossy(&out.stderr).lines() {
-                    let line = map_paths(line.to_string());
-                    let kind = if line.contains(":error:") || line.contains("error:") {
-                        LineKind::Error
-                    } else {
-                        LineKind::classify(&line)
-                    };
-                    match kind {
-                        LineKind::Error => errors.push(line.clone()),
-                        LineKind::Warning => warnings += 1,
-                        LineKind::Normal => {}
-                    }
-                    events(BuildEvent::Output { line, kind });
-                }
-                if !out.status.success() {
-                    events(BuildEvent::StageFinished { name: stage, ok: false });
-                    return Err(BuildError::StageFailed {
-                        stage,
-                        code: out.status.code(),
-                        errors,
-                        hint: Some("GHDL could not synthesize the VHDL; see the first error above.".into()),
-                    });
-                }
-                fs::write(work.join(&out_v), &out.stdout)
-                    .map_err(|e| BuildError::io(format!("writing {out_v}"), e))?;
-                script.push_str(&format!("read_verilog {out_v}\n"));
-            }
-            None => {}
-        }
+        let DesignInput { mut script, ghdl_module, copies, mut errors, mut warnings } =
+            self.read_design(&yosys, project, top, &work, stage, events)?;
+        let map_paths = |line: String| map_paths(&copies, line);
         // Wide-LUT muxes (MUXF5..8) are not placed yet; Yosys builds them from LUTs instead.
         // The library's simulation models are dropped from the netlist (they make it ~100x
         // larger and are not needed).
@@ -403,7 +488,7 @@ impl Backend for OpenBackend {
         ));
         fs::write(work.join("synth.ys"), &script).map_err(|e| BuildError::io("writing synth.ys", e))?;
         let mut cmd = tool_command(&yosys);
-        if matches!(frontend, Some(VhdlFrontend::Plugin(true))) {
+        if ghdl_module {
             cmd.args(["-m", "ghdl"]);
         }
         cmd.args(["-l", "yosys.log", "-s", "synth.ys"]).current_dir(&work);

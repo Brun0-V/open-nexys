@@ -15,6 +15,7 @@ pub mod ip;
 pub mod layout;
 pub mod program;
 pub mod project;
+pub mod rtl;
 pub mod runner;
 pub mod sim;
 pub mod ucf;

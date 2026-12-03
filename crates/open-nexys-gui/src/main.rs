@@ -14,6 +14,7 @@ use open_nexys_core::{flash, program, CancelToken, Device, Severity};
 use serde::{Deserialize, Serialize};
 
 mod layout;
+mod rtl;
 
 const MAX_LOG_LINES: usize = 50_000;
 const RED: Color32 = Color32::from_rgb(225, 80, 80);
@@ -115,6 +116,8 @@ enum Msg {
     Event(BuildEvent),
     Done(Result<BuildOutcome, BuildError>),
     SimDone(Result<SimOutcome, BuildError>),
+    /// The RTL netlist for the schematic was written (or not).
+    RtlDone(Result<PathBuf, BuildError>),
 }
 
 struct Running {
@@ -190,6 +193,8 @@ struct App {
     window_title: String,
     /// The layout window of the last open-flow build.
     layout_view: Option<layout::LayoutView>,
+    /// The RTL schematic window.
+    rtl_view: Option<rtl::RtlView>,
 }
 
 impl App {
@@ -204,6 +209,7 @@ impl App {
             allow_close: false,
             window_title: String::new(),
             layout_view: None,
+            rtl_view: None,
             project: Project::new(cwd),
             project_path: None,
             analysis: Analysis::default(),
@@ -267,6 +273,7 @@ impl App {
         self.notice = None;
         self.outcome = None;
         self.layout_view = None;
+        self.rtl_view = None;
         self.changed();
         self.probe();
     }
@@ -560,6 +567,28 @@ impl App {
             Some(Running { rx, cancel, stage: None, started: std::time::Instant::now(), notice: None });
     }
 
+    /// Write the RTL netlist with Yosys in the background, then open the schematic.
+    fn start_rtl(&mut self, ctx: &egui::Context) {
+        let Some(top) = self.analysis.top.clone() else { return };
+        let project = self.project.clone();
+        let tools = self.tools();
+        let cancel = CancelToken::new();
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        let thread_cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let result = open_nexys_core::rtl::export(&project, &tools, &top, &thread_cancel, &mut |e| {
+                let _ = tx.send(Msg::Event(e));
+                ctx.request_repaint();
+            });
+            let _ = tx.send(Msg::RtlDone(result));
+            ctx.request_repaint();
+        });
+        self.log.push((LineKind::Normal, "==> RTL schematic".into()));
+        self.running =
+            Some(Running { rx, cancel, stage: None, started: std::time::Instant::now(), notice: None });
+    }
+
     /// The bitstream the current project builds to, if it exists.
     fn current_bitstream(&self) -> Option<PathBuf> {
         let top = self.analysis.top.as_deref()?;
@@ -701,6 +730,7 @@ impl App {
     fn poll_build(&mut self) {
         let Some(run) = &mut self.running else { return };
         let mut done = None;
+        let mut rtl_done = None;
         while let Ok(msg) = run.rx.try_recv() {
             match msg {
                 Msg::Event(BuildEvent::StageStarted { name, index, total }) => {
@@ -716,11 +746,29 @@ impl App {
                 Msg::Event(BuildEvent::StageFinished { .. }) => {}
                 Msg::Done(r) => done = Some(r.map(Ok)),
                 Msg::SimDone(r) => done = Some(r.map(Err)),
+                Msg::RtlDone(r) => rtl_done = Some(r),
             }
         }
         if self.log.len() > MAX_LOG_LINES {
             let excess = self.log.len() - MAX_LOG_LINES;
             self.log.drain(..excess);
+        }
+        if let Some(r) = rtl_done {
+            self.running = None;
+            match r.map_err(|e| match e {
+                BuildError::StageFailed { errors, .. } => errors
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Yosys could not read the design; see the log".into()),
+                e => e.to_string(),
+            }) {
+                Ok(path) => match rtl::RtlView::load(&path) {
+                    Ok(v) => self.rtl_view = Some(v),
+                    Err(e) => self.notice = Some(format!("✖ RTL schematic: {e}")),
+                },
+                Err(e) => self.notice = Some(format!("✖ RTL schematic: {e}")),
+            }
+            return;
         }
         if let Some(result) = done {
             let secs = run.started.elapsed().as_secs_f64();
@@ -781,6 +829,15 @@ impl App {
                 }
             });
             ui.menu_button("View", |ui| {
+                let can = self.running.is_none() && self.analysis.top.is_some();
+                if ui
+                    .add_enabled(can, egui::Button::new("RTL schematic"))
+                    .on_hover_text("The design's adders, muxes, registers and submodules wired together")
+                    .clicked()
+                {
+                    ui.close_menu();
+                    self.start_rtl(ui.ctx());
+                }
                 let layout = self.current_layout();
                 let tip = if layout.is_some() {
                     "Where the design was placed on the chip and how it is routed"
@@ -1120,6 +1177,15 @@ impl App {
             {
                 self.start_sim(ctx);
             }
+            // Needs only the sources and a top entity (no pins), like a simulation.
+            let has_top = self.analysis.top.is_some();
+            if ui
+                .add_enabled(!busy && has_top, egui::Button::new("RTL schematic").min_size([110.0, 30.0].into()))
+                .on_hover_text("Show the design's adders, muxes, registers and submodules wired together (no build needed)")
+                .clicked()
+            {
+                self.start_rtl(ctx);
+            }
             if let Some(run) = &self.running {
                 if ui.button("Cancel").clicked() {
                     run.cancel.cancel();
@@ -1403,6 +1469,12 @@ impl eframe::App for App {
             v.show(ctx);
             if !v.open {
                 self.layout_view = None;
+            }
+        }
+        if let Some(v) = &mut self.rtl_view {
+            v.show(ctx);
+            if !v.open {
+                self.rtl_view = None;
             }
         }
         self.unsaved_dialog(ctx);

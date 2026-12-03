@@ -57,6 +57,7 @@ Open the Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) and typ
 | Build Bitstream | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> |
 | Check Design | run the checks without building |
 | Simulate Testbench | runs the testbench with GHDL; needs `open-nexys` 0.7 or later |
+| Show RTL Schematic | draws the design's adders, muxes, registers and submodules wired together, in a panel; needs `open-nexys` 0.8 or later |
 | Program FPGA (USB) | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>; lost at power-off |
 | Write to Platform Flash (USB) | kept after power-off |
 | Make Platform Flash Image (.mcs) | for other programming tools |
