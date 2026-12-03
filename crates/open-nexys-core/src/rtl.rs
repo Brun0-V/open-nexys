@@ -179,6 +179,68 @@ fn is_auto_name(name: &str) -> bool {
     name.starts_with('$') || name.starts_with(':') || name.contains("$auto$")
 }
 
+/// A JSON object read in file order (serde_json's own map sorts its keys).
+struct Ordered<T>(Vec<(String, T)>);
+
+impl<T> Default for Ordered<T> {
+    fn default() -> Self {
+        Ordered(Vec::new())
+    }
+}
+
+impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Ordered<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V<T>(std::marker::PhantomData<T>);
+        impl<'de, T: serde::Deserialize<'de>> serde::de::Visitor<'de> for V<T> {
+            type Value = Ordered<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Ordered<T>, A::Error> {
+                let mut v = Vec::new();
+                while let Some(e) = a.next_entry()? {
+                    v.push(e);
+                }
+                Ok(Ordered(v))
+            }
+        }
+        d.deserialize_map(V(std::marker::PhantomData))
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct JFile {
+    modules: Ordered<JModule>,
+}
+
+#[derive(serde::Deserialize)]
+struct JModule {
+    #[serde(default)]
+    attributes: serde_json::Map<String, Value>,
+    #[serde(default)]
+    ports: Ordered<Value>,
+    #[serde(default)]
+    cells: Ordered<JCell>,
+    #[serde(default)]
+    netnames: Ordered<Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct JCell {
+    #[serde(rename = "type", default)]
+    kind: String,
+    #[serde(default)]
+    hide_name: Option<u64>,
+    #[serde(default)]
+    parameters: Ordered<Value>,
+    #[serde(default)]
+    attributes: serde_json::Map<String, Value>,
+    #[serde(default)]
+    port_directions: serde_json::Map<String, Value>,
+    #[serde(default)]
+    connections: Ordered<Value>,
+}
+
 impl Netlist {
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
@@ -186,72 +248,82 @@ impl Netlist {
     }
 
     pub fn parse(json: &str) -> Result<Self, String> {
-        let v: Value = serde_json::from_str(json).map_err(|e| format!("RTL netlist: {e}"))?;
-        let mods = v.get("modules").and_then(Value::as_object).ok_or("RTL netlist: no modules")?;
+        let file: JFile = serde_json::from_str(json).map_err(|e| format!("RTL netlist: {e}"))?;
         let mut modules = BTreeMap::new();
         let mut top = None;
-        for (name, m) in mods {
-            let attrs = m.get("attributes");
-            let is_top = attrs.and_then(|a| a.get("top")).is_some_and(|t| {
+        for (name, m) in file.modules.0 {
+            let attr = |k: &str| m.attributes.get(k);
+            let is_top = attr("top").is_some_and(|t| {
                 t.as_str().map_or(t.as_u64() == Some(1), |s| s.trim_start_matches('0') == "1")
             });
             if is_top {
                 top = Some(name.clone());
             }
-            let blackbox = attrs.is_some_and(|a| a.get("blackbox").is_some());
-            let mut ports = Vec::new();
-            if let Some(ps) = m.get("ports").and_then(Value::as_object) {
-                for (pn, p) in ps {
-                    ports.push(Port {
-                        name: pn.clone(),
-                        dir: dir(p.get("direction").and_then(Value::as_str)),
-                        bits: bits(&p["bits"]),
-                    });
-                }
+            if attr("blackbox").is_some() {
+                continue;
             }
-            let mut cells = Vec::new();
-            if let Some(cs) = m.get("cells").and_then(Value::as_object) {
-                for (cn, c) in cs {
-                    let dirs = c.get("port_directions").and_then(Value::as_object);
-                    let mut cports = Vec::new();
-                    if let Some(conns) = c.get("connections").and_then(Value::as_object) {
-                        for (pn, b) in conns {
-                            let d = dirs.and_then(|d| d.get(pn)).and_then(Value::as_str);
-                            cports.push(Port { name: pn.clone(), dir: dir(d), bits: bits(b) });
-                        }
-                    }
-                    let params = c
-                        .get("parameters")
-                        .and_then(Value::as_object)
-                        .map(|p| p.iter().map(|(k, v)| (k.clone(), param_value(v))).collect())
-                        .unwrap_or_default();
+            // Declaration order, as Yosys writes them (the maps keep it).
+            let ports = m
+                .ports
+                .0
+                .into_iter()
+                .map(|(pn, p)| Port {
+                    name: pn,
+                    dir: dir(p.get("direction").and_then(Value::as_str)),
+                    bits: bits(&p["bits"]),
+                })
+                .collect();
+            let cells = m
+                .cells
+                .0
+                .into_iter()
+                .map(|(cn, c)| {
+                    let ports = c
+                        .connections
+                        .0
+                        .into_iter()
+                        .map(|(pn, b)| {
+                            let d = c.port_directions.get(&pn).and_then(Value::as_str);
+                            Port { dir: dir(d), bits: bits(&b), name: pn }
+                        })
+                        .collect();
                     let src = c
-                        .get("attributes")
-                        .and_then(|a| a.get("src"))
+                        .attributes
+                        .get("src")
                         .and_then(Value::as_str)
                         .map(|s| s.split('|').next().unwrap_or(s).to_string());
-                    cells.push(Cell {
-                        name: cn.clone(),
-                        kind: c.get("type").and_then(Value::as_str).unwrap_or("?").to_string(),
-                        params,
+                    Cell {
+                        auto_name: is_auto_name(&cn) || c.hide_name == Some(1),
+                        name: cn,
+                        kind: c.kind,
+                        params: c.parameters.0.iter().map(|(k, v)| (k.clone(), param_value(v))).collect(),
                         src,
-                        ports: cports,
-                        auto_name: is_auto_name(cn) || c.get("hide_name").and_then(Value::as_u64) == Some(1),
-                    });
+                        ports,
+                    }
+                })
+                .collect();
+            let nets = m
+                .netnames
+                .0
+                .into_iter()
+                .map(|(nn, n)| NetName {
+                    hidden: n.get("hide_name").and_then(Value::as_u64) == Some(1) || is_auto_name(&nn),
+                    bits: bits(&n["bits"]),
+                    name: nn,
+                })
+                .collect();
+            modules.insert(name.clone(), Module { name, ports, cells, nets });
+        }
+        // Instance pins in the order the instantiated module declares its ports.
+        let order: HashMap<String, Vec<String>> = modules
+            .iter()
+            .map(|(k, m)| (k.clone(), m.ports.iter().map(|p| p.name.clone()).collect()))
+            .collect();
+        for m in modules.values_mut() {
+            for c in &mut m.cells {
+                if let Some(o) = order.get(&c.kind) {
+                    c.ports.sort_by_key(|p| o.iter().position(|n| *n == p.name).unwrap_or(usize::MAX));
                 }
-            }
-            let mut nets = Vec::new();
-            if let Some(ns) = m.get("netnames").and_then(Value::as_object) {
-                for (nn, n) in ns {
-                    nets.push(NetName {
-                        name: nn.clone(),
-                        bits: bits(&n["bits"]),
-                        hidden: n.get("hide_name").and_then(Value::as_u64) == Some(1) || is_auto_name(nn),
-                    });
-                }
-            }
-            if !blackbox {
-                modules.insert(name.clone(), Module { name: name.clone(), ports, cells, nets });
             }
         }
         let top = top
@@ -314,8 +386,11 @@ pub struct Pin {
     pub width: usize,
     /// From the top of the node.
     pub dy: f32,
-    /// Constant value tied to this input, e.g. `1` or `4'b0011`.
+    /// Constant value tied to this input, e.g. `1`, `4'b0011`, or a pattern MSB first where
+    /// `_` is a bit driven by a wire and `?` one driven by nothing (`10__`).
     pub constant: Option<String>,
+    /// For outputs: the name of the signal on this pin (empty when unnamed).
+    pub net: String,
 }
 
 #[derive(Debug, Clone)]
@@ -348,6 +423,9 @@ pub struct Wire {
     pub width: usize,
     /// Signal name, e.g. `count`, `sw[0]`, `count[7:4]`; empty when unnamed.
     pub label: String,
+    /// Where it lands when it fills only part of the input pin, e.g. `[15:1]`; empty when it
+    /// fills all of it.
+    pub sink_bits: String,
     /// Goes back to an earlier column (a loop through a register).
     pub feedback: bool,
     /// Waypoints between the columns it crosses (forward wires that skip columns).
@@ -363,12 +441,21 @@ pub struct Schematic {
     pub module: String,
     pub nodes: Vec<Node>,
     pub wires: Vec<Wire>,
+    /// Bits driven by several outputs or by none, as sentences.
+    pub warnings: Vec<String>,
     pub width: f32,
     pub height: f32,
+    /// Left and right edge of each column.
+    pub columns: Vec<(f32, f32)>,
 }
+
+/// (node, pin) of a schematic.
+type PinRef = (usize, usize);
 
 /// Layout units (pixels at zoom 1).
 pub const PIN_SPACING: f32 = 18.0;
+/// Width of a character of the 9-unit label font, generously (proportional fonts vary).
+pub const LABEL_PX: f32 = 5.6;
 pub const HEADER: f32 = 34.0;
 const COL_GAP: f32 = 110.0;
 const ROW_GAP: f32 = 26.0;
@@ -390,7 +477,7 @@ pub fn cell_title(kind: &str) -> String {
         "$xor" => "XOR",
         "$xnor" => "XNOR",
         "$not" => "NOT",
-        "$logic_not" => "!",
+        "$logic_not" => "= 0",
         "$logic_and" => "&&",
         "$logic_or" => "||",
         "$reduce_and" => "AND (all bits)",
@@ -503,6 +590,30 @@ fn pack(desired: &[f32], size: &[f32], min: f32) -> Vec<f32> {
     out
 }
 
+/// A `$pmux` (from `case` / `with … select`) as one data input per case next to the select
+/// bit that picks it, then the default: `case 0`, `when 0`, `case 1`, `when 1`, …, `else`.
+/// Yosys packs them into one wide B and one S.
+fn split_pmux(ports: &[Port]) -> Vec<Port> {
+    let get = |n: &str| ports.iter().find(|p| p.name == n);
+    let (Some(a), Some(b), Some(sel)) = (get("A"), get("B"), get("S")) else { return ports.to_vec() };
+    let w = a.bits.len();
+    if w == 0 || b.bits.len() != w * sel.bits.len() {
+        return ports.to_vec();
+    }
+    let mut out = Vec::new();
+    for (i, s_bit) in sel.bits.iter().enumerate() {
+        out.push(Port {
+            name: format!("case {i}"),
+            dir: Dir::Input,
+            bits: b.bits[i * w..(i + 1) * w].to_vec(),
+        });
+        out.push(Port { name: format!("when {i}"), dir: Dir::Input, bits: vec![*s_bit] });
+    }
+    out.push(Port { name: "else".into(), dir: Dir::Input, bits: a.bits.clone() });
+    out.extend(ports.iter().filter(|p| !matches!(p.name.as_str(), "A" | "B" | "S")).cloned());
+    out
+}
+
 impl Schematic {
     /// Lay out `module` of `nl`.
     pub fn layout(nl: &Netlist, module: &str) -> Result<Self, String> {
@@ -512,6 +623,10 @@ impl Schematic {
         let mut driver: HashMap<u64, (usize, usize)> = HashMap::new(); // bit → (node, output pin)
                                                                        // Input pins to connect: (node, pin, bits).
         let mut sinks: Vec<(usize, usize, Vec<Bit>)> = Vec::new();
+        // Bits with two drivers: (bit, first, second).
+        let mut conflicts: Vec<(u64, PinRef, PinRef)> = Vec::new();
+        // The bits of every output pin, in pin order.
+        let mut out_pin_bits: HashMap<(usize, usize), Vec<Bit>> = HashMap::new();
 
         let width_text = |w: usize| if w == 1 { String::new() } else { format!("{w} bits") };
         for p in &m.ports {
@@ -522,7 +637,8 @@ impl Schematic {
                 Dir::Output => (NodeKind::Output, vec![p.name.clone()], vec![]),
                 Dir::Inout => (NodeKind::Inout, vec![p.name.clone()], vec![p.name.clone()]),
             };
-            let pin = |n: &String| Pin { name: n.clone(), width: w, dy: 0.0, constant: None };
+            let pin =
+                |n: &String| Pin { name: n.clone(), width: w, dy: 0.0, constant: None, net: String::new() };
             nodes.push(Node {
                 kind,
                 title: p.name.clone(),
@@ -549,9 +665,12 @@ impl Schematic {
                 layer: 0,
             });
             if p.dir != Dir::Output {
+                out_pin_bits.insert((i, 0), p.bits.clone());
                 for b in &p.bits {
                     if let Bit::Net(n) = b {
-                        driver.insert(*n, (i, 0));
+                        if let Some(prev) = driver.insert(*n, (i, 0)) {
+                            conflicts.push((*n, prev, (i, 0)));
+                        }
                     }
                 }
             }
@@ -582,22 +701,43 @@ impl Schematic {
             if !instance {
                 ports.sort_by_key(|p| rank(&p.name));
             }
-            for p in ports {
-                let pin = Pin { name: p.name.clone(), width: p.bits.len(), dy: 0.0, constant: None };
-                match p.dir {
-                    Dir::Output | Dir::Inout => {
-                        let k = outputs.len();
-                        for b in &p.bits {
-                            if let Bit::Net(n) = b {
-                                driver.insert(*n, (i, k));
+            let mut ports: Vec<Port> = ports.into_iter().cloned().collect();
+            if c.kind == "$pmux" {
+                ports = split_pmux(&ports);
+            } else if c.kind == "$mux" {
+                // Y = S ? B : A: name the data inputs by the select value that picks them.
+                for p in &mut ports {
+                    match p.name.as_str() {
+                        "A" => p.name = "0".into(),
+                        "B" => p.name = "1".into(),
+                        _ => {}
+                    }
+                }
+            }
+            for p in &ports {
+                let pin = Pin {
+                    name: p.name.clone(),
+                    width: p.bits.len(),
+                    dy: 0.0,
+                    constant: None,
+                    net: String::new(),
+                };
+                if p.dir != Dir::Input {
+                    let k = outputs.len();
+                    out_pin_bits.insert((i, k), p.bits.clone());
+                    for b in &p.bits {
+                        if let Bit::Net(n) = b {
+                            if let Some(prev) = driver.insert(*n, (i, k)) {
+                                conflicts.push((*n, prev, (i, k)));
                             }
                         }
-                        outputs.push(pin);
                     }
-                    Dir::Input => {
-                        sinks.push((i, inputs.len(), p.bits.clone()));
-                        inputs.push(pin);
-                    }
+                    outputs.push(pin.clone());
+                }
+                if p.dir != Dir::Output {
+                    // An inout pin is both: it drives the net and reads it.
+                    sinks.push((i, inputs.len(), p.bits.clone()));
+                    inputs.push(pin);
                 }
             }
             let width = c.params.iter().find(|(k, _)| k == "WIDTH" || k == "Y_WIDTH").map(|(_, v)| v.clone());
@@ -615,6 +755,17 @@ impl Schematic {
                 detail.push(format!("instance {} of {}", c.name, nl.name_of(&c.kind)));
             } else {
                 detail.push(format!("{} ({})", cell_title(&c.kind), c.kind));
+                match c.kind.as_str() {
+                    "$pmux" => detail.push(
+                        "Y = the case whose `when` input is 1 (at most one is), or `else` when none is"
+                            .into(),
+                    ),
+                    "$mux" => detail.push("Y = input 1 when S is 1, input 0 when S is 0".into()),
+                    "$logic_not" => detail.push("1 when the input is all zeros".into()),
+                    "$reduce_or" | "$reduce_bool" => detail.push("1 when any input bit is 1".into()),
+                    "$reduce_and" => detail.push("1 when every input bit is 1".into()),
+                    _ => {}
+                }
                 if !c.auto_name {
                     detail.push(format!("name: {}", c.name));
                 }
@@ -643,44 +794,111 @@ impl Schematic {
 
         // Wires: one per (driver pin, sink pin), with the bits it carries.
         let mut wires: Vec<Wire> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        let pin_name = |nodes: &[Node], (n, p): (usize, usize), out: bool| {
+            let nd = &nodes[n];
+            let pin = if out { &nd.outputs[p].name } else { &nd.inputs[p].name };
+            match nd.kind {
+                NodeKind::Cell | NodeKind::Instance => format!("{}.{pin}", nd.title),
+                _ => nd.title.clone(),
+            }
+        };
         for (node, pin, bits) in &sinks {
-            let mut groups: Vec<((usize, usize), Vec<Bit>)> = Vec::new();
-            let mut consts: Vec<char> = Vec::new();
-            for b in bits {
+            // (driver pin, the bits, where they land in this pin).
+            let mut groups: Vec<(PinRef, Vec<Bit>, Vec<usize>)> = Vec::new();
+            let mut pattern: Vec<char> = Vec::with_capacity(bits.len());
+            let (mut consts, mut undriven) = (0usize, 0usize);
+            for (k, b) in bits.iter().enumerate() {
                 match b {
-                    Bit::Net(n) => {
-                        if let Some(&(dn, dp)) = driver.get(n) {
-                            match groups.iter_mut().find(|(k, _)| *k == (dn, dp)) {
-                                Some((_, v)) => v.push(*b),
-                                None => groups.push(((dn, dp), vec![*b])),
+                    Bit::Net(n) => match driver.get(n) {
+                        // An inout pin reading its own net: no wire to itself.
+                        Some(&(dn, _)) if dn == *node && nodes[*node].kind == NodeKind::Inout => {
+                            pattern.push('_')
+                        }
+                        Some(&(dn, dp)) => {
+                            pattern.push('_');
+                            match groups.iter_mut().find(|(d, _, _)| *d == (dn, dp)) {
+                                Some((_, v, at)) => {
+                                    v.push(*b);
+                                    at.push(k);
+                                }
+                                None => groups.push(((dn, dp), vec![*b], vec![k])),
                             }
                         }
+                        None => {
+                            pattern.push('?');
+                            undriven += 1;
+                        }
+                    },
+                    Bit::Const(c) => {
+                        pattern.push(*c);
+                        consts += 1;
                     }
-                    Bit::Const(c) => consts.push(*c),
                 }
             }
-            if !consts.is_empty() {
-                let label = if consts.len() == bits.len() {
-                    const_label(&consts)
-                } else {
-                    format!("{} constant bit{}", consts.len(), if consts.len() == 1 { "" } else { "s" })
-                };
+            if consts + undriven > 0 {
+                let label =
+                    if consts == bits.len() { const_label(&pattern) } else { pattern.iter().rev().collect() };
                 nodes[*node].inputs[*pin].constant = Some(label);
             }
-            for ((dn, dp), bs) in groups {
+            if undriven > 0 {
+                warnings.push(format!(
+                    "{}: {undriven} of its {} bit{} driven by nothing",
+                    pin_name(&nodes, (*node, *pin), false),
+                    bits.len(),
+                    if bits.len() == 1 { " is" } else { "s are" }
+                ));
+            }
+            let width = bits.len();
+            for ((dn, dp), bs, at) in groups {
+                let sink_bits = if at.len() == width {
+                    String::new()
+                } else if at.len() == 1 {
+                    format!("[{}]", at[0])
+                } else if at.windows(2).all(|w| w[1] == w[0] + 1) {
+                    format!("[{}:{}]", at[at.len() - 1], at[0])
+                } else {
+                    format!("[{} bits]", at.len())
+                };
                 wires.push(Wire {
                     from: (dn, dp),
                     to: (*node, *pin),
                     width: bs.len(),
                     label: net_label(&m.nets, &bs),
+                    sink_bits,
                     feedback: false,
                     via: Vec::new(),
                     stub: false,
                 });
             }
         }
+        // Each output pin's own signal name, drawn once at the pin.
+        for ((n, p), bits) in &out_pin_bits {
+            nodes[*n].outputs[*p].net = net_label(&m.nets, bits);
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (bit, a, b) in conflicts {
+            if a != b && seen.insert((a, b)) {
+                warnings.push(format!(
+                    "{} and {} both drive the same signal ({}): only one is drawn",
+                    pin_name(&nodes, a, true),
+                    pin_name(&nodes, b, true),
+                    Some(net_label(&m.nets, &[Bit::Net(bit)]))
+                        .filter(|l| !l.is_empty())
+                        .unwrap_or_else(|| "unnamed".into())
+                ));
+            }
+        }
 
-        let mut s = Schematic { module: module.to_string(), nodes, wires, width: 0.0, height: 0.0 };
+        let mut s = Schematic {
+            module: module.to_string(),
+            nodes,
+            wires,
+            warnings,
+            width: 0.0,
+            height: 0.0,
+            columns: Vec::new(),
+        };
         s.place();
         Ok(s)
     }
@@ -844,21 +1062,18 @@ impl Schematic {
             }
         }
 
-        // Columns left to right, each as wide as its widest box plus room for wire labels.
+        // Columns left to right, each as wide as its widest box; the gap after it fits the
+        // longest name at its outputs plus the longest text at the next column's inputs.
+        let (src_w, sink_w) = self.label_widths(&cols, n);
         let mut col_x = Vec::with_capacity(cols.len());
         let mut col_w = Vec::with_capacity(cols.len());
         let mut x = MARGIN;
-        for col in &cols {
+        for (l, col) in cols.iter().enumerate() {
             let w = col.iter().filter(|&&v| v < n).map(|&v| self.nodes[v].w).fold(0.0, f32::max).max(20.0);
             col_x.push(x);
             col_w.push(w);
-            let labels = self
-                .wires
-                .iter()
-                .filter(|wr| col.contains(&wr.from.0))
-                .map(|wr| text_width(&wr.label, 6.0))
-                .fold(0.0, f32::max);
-            x += w + COL_GAP.max(labels + 40.0);
+            let next = sink_w.get(l + 1).copied().unwrap_or(0.0);
+            x += w + COL_GAP.max(src_w[l] + next + 50.0);
         }
 
         // Heights: each column packed as close as possible to where its neighbours' pins
@@ -928,14 +1143,55 @@ impl Schematic {
                 }
             }
         }
+        self.columns = col_x.iter().zip(&col_w).map(|(&x, &w)| (x, x + w)).collect();
+        // A waypoint is a straight run across its column, at its height.
         for (wi, chain) in chains.iter().enumerate() {
-            self.wires[wi].via = chain.iter().map(|&d| (ix[d], iy[d] + 3.0)).collect();
+            self.wires[wi].via = chain
+                .iter()
+                .flat_map(|&d| {
+                    let (l, r) = self.columns[item_layer[d]];
+                    [(l, iy[d] + 3.0), (r, iy[d] + 3.0)]
+                })
+                .collect();
         }
         self.width = x - COL_GAP + MARGIN;
+        let any_loop = self.wires.iter().any(|w| w.feedback && !w.stub);
         // Feedback wires loop under the design.
-        self.height = height
-            + MARGIN
-            + 10.0 * self.wires.iter().filter(|w| w.feedback && !w.stub).count().min(20) as f32;
+        self.height = height + MARGIN + if any_loop { 14.0 + 6.0 * 12.0 } else { 0.0 };
+    }
+
+    /// Per column: the widest output-pin name and the widest input-pin text (constant, stub
+    /// tick, names), in layout units, as [`LABEL_PX`] wide characters.
+    fn label_widths(&self, cols: &[Vec<usize>], n: usize) -> (Vec<f32>, Vec<f32>) {
+        let mut src = vec![0f32; cols.len()];
+        let mut sink = vec![0f32; cols.len()];
+        for (l, col) in cols.iter().enumerate() {
+            for &v in col.iter().filter(|&&v| v < n) {
+                for p in 0..self.nodes[v].outputs.len() {
+                    src[l] = src[l].max(text_width(&self.source_label(v, p), LABEL_PX) + 18.0);
+                }
+                for p in 0..self.nodes[v].inputs.len() {
+                    sink[l] = sink[l].max(self.sink_text_width(v, p));
+                }
+            }
+        }
+        (src, sink)
+    }
+
+    /// How far the text at an input pin reaches to the left of it.
+    pub fn sink_text_width(&self, node: usize, pin: usize) -> f32 {
+        let mut w = 4.0;
+        if self.wires.iter().any(|x| x.to == (node, pin) && x.stub) {
+            w += 13.0;
+        }
+        if let Some(c) = &self.nodes[node].inputs[pin].constant {
+            w += text_width(c, LABEL_PX) + 6.0;
+        }
+        let l = self.sink_label(node, pin);
+        if !l.is_empty() {
+            w += text_width(&l, LABEL_PX);
+        }
+        w
     }
 
     /// Mark the wires drawn as stubs (see [`Wire::stub`]) and make sure they have a name.
@@ -1011,9 +1267,83 @@ impl Schematic {
     }
 
     /// The points a forward wire passes through: its start pin, its waypoints, its end pin.
+    ///
+    /// Consecutive points are joined by curves with horizontal ends; points at the same height
+    /// make straight runs (out of the start's column, across columns, into the end's column),
+    /// so wires bend only in the gaps between columns.
     pub fn wire_points(&self, w: &Wire) -> Vec<(f32, f32)> {
-        let (a, b) = self.wire_ends(w);
-        std::iter::once(a).chain(w.via.iter().copied()).chain(std::iter::once(b)).collect()
+        let ((x0, y0), (x1, y1)) = self.wire_ends(w);
+        let mut pts = vec![(x0, y0)];
+        if let Some(&(_, r)) = self.columns.get(self.nodes[w.from.0].layer) {
+            if r > x0 + 0.5 {
+                pts.push((r, y0));
+            }
+        }
+        pts.extend(w.via.iter().copied());
+        if let Some(&(l, _)) = self.columns.get(self.nodes[w.to.0].layer) {
+            if l < x1 - 0.5 {
+                pts.push((l, y1));
+            }
+        }
+        pts.push((x1, y1));
+        pts
+    }
+
+    /// The name drawn once at an output pin: its signal, else (when only stubs leave it) the
+    /// stubs' name, plus the width of a bus.
+    pub fn source_label(&self, node: usize, pin: usize) -> String {
+        let nd = &self.nodes[node];
+        let p = &nd.outputs[pin];
+        // An input port's box already shows its name and width.
+        if matches!(nd.kind, NodeKind::Input | NodeKind::Inout) && (p.net.is_empty() || p.net == nd.title) {
+            return String::new();
+        }
+        let name = if p.net.is_empty() {
+            self.wires
+                .iter()
+                .find(|w| w.from == (node, pin) && w.stub)
+                .map(|w| w.label.clone())
+                .unwrap_or_default()
+        } else {
+            p.net.clone()
+        };
+        match (name.is_empty(), p.width > 1) {
+            (true, true) => format!("/{}", p.width),
+            (false, true) => format!("{name} /{}", p.width),
+            _ => name,
+        }
+    }
+
+    /// The text at an input pin, from the top bit down: each stub's name, each bus slice's name,
+    /// and where each wire lands when it fills only part of the pin (`[15:1]: lfsr[14:0], [0]: x`).
+    pub fn sink_label(&self, node: usize, pin: usize) -> String {
+        let mut parts: Vec<(usize, String)> = self
+            .wires
+            .iter()
+            .filter(|w| {
+                // A slice of a bus (`r[7]`) is named where it arrives: the source shows `r`.
+                let slice = !w.label.is_empty() && w.label != self.nodes[w.from.0].outputs[w.from.1].net;
+                w.to == (node, pin) && (w.stub || slice || !w.sink_bits.is_empty())
+            })
+            .map(|w| {
+                let top = w
+                    .sink_bits
+                    .trim_matches(['[', ']'])
+                    .split(':')
+                    .next()
+                    .and_then(|t| t.parse().ok())
+                    .unwrap_or(0);
+                let name = if w.label.is_empty() { "?" } else { w.label.as_str() };
+                let text = if w.sink_bits.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{}: {name}", w.sink_bits)
+                };
+                (top, text)
+            })
+            .collect();
+        parts.sort_by_key(|p| std::cmp::Reverse(p.0));
+        parts.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(", ")
     }
 
     /// Screen-independent wire geometry: start and end points (pin positions).
@@ -1027,11 +1357,26 @@ impl Schematic {
     /// up into the input. `k` spreads several loops apart.
     pub fn feedback_path(&self, w: &Wire, k: usize) -> Vec<(f32, f32)> {
         let ((x0, y0), (x1, y1)) = self.wire_ends(w);
-        let a = &self.nodes[w.from.0];
-        let b = &self.nodes[w.to.0];
-        let below = (a.y + a.h).max(b.y + b.h) + 14.0 + 6.0 * (k % 12) as f32;
-        let out = x0 + 14.0 + 4.0 * (k % 6) as f32;
-        let inn = x1 - 14.0 - 4.0 * (k % 6) as f32;
+        // Turn outside the whole column of each end: a wider box may share it.
+        let col = |layer: usize| {
+            self.nodes
+                .iter()
+                .filter(|n| n.layer == layer)
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), n| (l.min(n.x), r.max(n.x + n.w)))
+        };
+        let right = col(self.nodes[w.from.0].layer).1.max(x0);
+        let left = col(self.nodes[w.to.0].layer).0.min(x1);
+        let out = right + 14.0 + 4.0 * (k % 6) as f32;
+        let inn = left - 14.0 - 4.0 * (k % 6) as f32;
+        // The return run goes under every box between the two ends.
+        let (lo, hi) = (out.min(inn), out.max(inn));
+        let lowest = self
+            .nodes
+            .iter()
+            .filter(|n| n.x < hi && n.x + n.w > lo)
+            .map(|n| n.y + n.h)
+            .fold(y0.max(y1), f32::max);
+        let below = lowest + 14.0 + 6.0 * (k % 12) as f32;
         vec![(x0, y0), (out, y0), (out, below), (inn, below), (inn, y1), (x1, y1)]
     }
 
@@ -1047,48 +1392,27 @@ impl Schematic {
         );
         let _ = writeln!(o, "<rect width=\"100%\" height=\"100%\" fill=\"#fafafa\"/>");
         let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        let mut stub_sources = std::collections::HashSet::new();
-        for w in self.wires.iter().filter(|w| w.stub) {
-            let ((x0, y0), (x1, y1)) = self.wire_ends(w);
-            let label = esc(&w.label);
-            let _ = writeln!(o, "<path d=\"M{x1:.1},{y1:.1} h-14\" stroke=\"#4a6fa5\" fill=\"none\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" text-anchor=\"end\" fill=\"#4a6fa5\">{label} ▸</text>", x1 - 16.0, y1 + 3.0);
-            let drawn = self.wires.iter().any(|o| o.from == w.from && !o.stub && !o.label.is_empty());
-            if stub_sources.insert(w.from) && !drawn {
-                let _ = writeln!(o, "<path d=\"M{x0:.1},{y0:.1} h14\" stroke=\"#4a6fa5\" fill=\"none\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"#4a6fa5\">▸ {label}</text>", x0 + 16.0, y0 + 3.0);
-            }
-        }
+        const WIRE: &str = "#4a6fa5";
         for (k, w) in self.wires.iter().enumerate().filter(|(_, w)| !w.stub) {
             let sw = if w.width > 1 { 2.2 } else { 1.0 };
-            let ((x0, y0), (x1, _)) = self.wire_ends(w);
-            let d = if w.feedback || x1 <= x0 {
-                let p = self.feedback_path(w, k);
-                let mut d = format!("M{:.1},{:.1}", p[0].0, p[0].1);
-                for q in &p[1..] {
+            let ((x0, _), (x1, _)) = self.wire_ends(w);
+            let pts = if w.feedback || x1 <= x0 { self.feedback_path(w, k) } else { self.wire_points(w) };
+            let mut d = format!("M{:.1},{:.1}", pts[0].0, pts[0].1);
+            if w.feedback || x1 <= x0 {
+                for q in &pts[1..] {
                     let _ = write!(d, " L{:.1},{:.1}", q.0, q.1);
                 }
-                d
             } else {
-                let pts = self.wire_points(w);
-                let mut d = format!("M{:.1},{:.1}", pts[0].0, pts[0].1);
                 for seg in pts.windows(2) {
                     let ((ax, ay), (bx, by)) = (seg[0], seg[1]);
                     let mx = (ax + bx) / 2.0;
                     let _ = write!(d, " C{mx:.1},{ay:.1} {mx:.1},{by:.1} {bx:.1},{by:.1}");
                 }
-                d
-            };
-            let _ = writeln!(o, "<path d=\"{d}\" fill=\"none\" stroke=\"#4a6fa5\" stroke-width=\"{sw}\"><title>{}</title></path>", esc(&w.label));
-            if !w.label.is_empty() && !w.feedback {
-                let _ = writeln!(
-                    o,
-                    "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"#4a6fa5\">{}</text>",
-                    x0 + 4.0,
-                    y0 - 3.0,
-                    esc(&w.label)
-                );
             }
+            let title = if w.label.is_empty() { format!("{} bits", w.width) } else { w.label.clone() };
+            let _ = writeln!(o, "<path d=\"{d}\" fill=\"none\" stroke=\"{WIRE}\" stroke-width=\"{sw}\"><title>{}</title></path>", esc(&title));
         }
-        for n in &self.nodes {
+        for (i, n) in self.nodes.iter().enumerate() {
             let (fill, stroke) = match n.kind {
                 NodeKind::Input | NodeKind::Output | NodeKind::Inout => ("#e3f3e6", "#2e8b57"),
                 NodeKind::Instance => ("#efe6f8", "#7b4fa8"),
@@ -1113,26 +1437,56 @@ impl Schematic {
             if !n.subtitle.is_empty() {
                 let _ = writeln!(o, "<text x=\"{cx:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"9\" fill=\"#666\">{}</text>", n.y + 26.0, esc(&n.subtitle));
             }
-            if matches!(n.kind, NodeKind::Cell | NodeKind::Instance) {
-                for p in &n.inputs {
+            let boxed = matches!(n.kind, NodeKind::Cell | NodeKind::Instance);
+            for (pi, p) in n.inputs.iter().enumerate() {
+                let (x, y) = (n.x, n.y + p.dy);
+                if boxed {
                     let _ = writeln!(
                         o,
                         "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\">{}</text>",
-                        n.x + 4.0,
-                        n.y + p.dy + 3.0,
+                        x + 4.0,
+                        y + 3.0,
                         esc(&p.name)
                     );
-                    if let Some(c) = &p.constant {
-                        let _ = writeln!(o, "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" text-anchor=\"end\" fill=\"#b05000\">{}</text>", n.x - 4.0, n.y + p.dy + 3.0, esc(c));
-                    }
                 }
-                for p in &n.outputs {
+                // Right to left from the pin: the constant, then wire names / stubs.
+                let mut right = x - 4.0;
+                if self.wires.iter().any(|w| w.to == (i, pi) && w.stub) {
+                    let _ = writeln!(o, "<path d=\"M{x:.1},{y:.1} h-14\" stroke=\"{WIRE}\" fill=\"none\"/>");
+                    right = x - 17.0;
+                }
+                if let Some(c) = &p.constant {
+                    let _ = writeln!(o, "<text x=\"{right:.1}\" y=\"{:.1}\" font-size=\"9\" text-anchor=\"end\" fill=\"#b05000\">{}</text>", y + 3.0, esc(c));
+                    right -= text_width(c, LABEL_PX) + 6.0;
+                }
+                let label = self.sink_label(i, pi);
+                if !label.is_empty() {
+                    let _ = writeln!(o, "<text x=\"{right:.1}\" y=\"{:.1}\" font-size=\"9\" text-anchor=\"end\" fill=\"{WIRE}\">{}</text>", y + 3.0, esc(&label));
+                }
+            }
+            for (pi, p) in n.outputs.iter().enumerate() {
+                let (x, y) = (n.x + n.w, n.y + p.dy);
+                if boxed {
                     let _ = writeln!(
                         o,
                         "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" text-anchor=\"end\">{}</text>",
-                        n.x + n.w - 4.0,
-                        n.y + p.dy + 3.0,
+                        x - 4.0,
+                        y + 3.0,
                         esc(&p.name)
+                    );
+                }
+                let stubbed = self.wires.iter().any(|w| w.from == (i, pi) && w.stub);
+                if stubbed {
+                    let _ = writeln!(o, "<path d=\"M{x:.1},{y:.1} h14\" stroke=\"{WIRE}\" fill=\"none\"/>");
+                }
+                let label = self.source_label(i, pi);
+                if !label.is_empty() {
+                    let _ = writeln!(
+                        o,
+                        "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"{WIRE}\">{}</text>",
+                        x + 4.0,
+                        y - 4.0,
+                        esc(&label)
                     );
                 }
             }
@@ -1186,6 +1540,24 @@ mod tests {
 
     /// No forward wire runs over a box other than its own two ends (sampled on its curves).
     fn wires_avoid_boxes(s: &Schematic) {
+        for (k, w) in s.wires.iter().enumerate().filter(|(_, w)| w.feedback && !w.stub) {
+            // Loops: straight runs, sampled along each one.
+            for seg in s.feedback_path(w, k).windows(2) {
+                let ((ax, ay), (bx, by)) = (seg[0], seg[1]);
+                for j in 1..20 {
+                    let t = j as f32 / 20.0;
+                    let (x, y) = (ax + (bx - ax) * t, ay + (by - ay) * t);
+                    for (i, n) in s.nodes.iter().enumerate() {
+                        if i == w.from.0 || i == w.to.0 {
+                            continue;
+                        }
+                        let inside =
+                            x > n.x + 1.0 && x < n.x + n.w - 1.0 && y > n.y + 1.0 && y < n.y + n.h - 1.0;
+                        assert!(!inside, "loop {} runs over {}", w.label, n.title);
+                    }
+                }
+            }
+        }
         for w in s.wires.iter().filter(|w| !w.feedback && !w.stub) {
             let pts = s.wire_points(w);
             for seg in pts.windows(2) {
@@ -1240,7 +1612,7 @@ mod tests {
             }
         }
         assert_eq!(s.wires.iter().filter(|w| w.stub).count(), 3);
-        assert!(s.to_svg().contains("clk ▸"));
+        assert!(s.sink_label(s.wires.iter().find(|w| w.stub).unwrap().to.0, 1).contains("clk"));
     }
 
     #[test]
@@ -1347,7 +1719,7 @@ mod tests {
             .iter()
             .find(|w| s.nodes[w.to.0].title == "MUX" && s.nodes[w.from.0].title == "DFF")
             .unwrap();
-        assert_eq!(skip.via.len(), 1);
+        assert_eq!(skip.via.len(), 2, "one straight run across the column");
         wires_avoid_boxes(&s);
     }
 }

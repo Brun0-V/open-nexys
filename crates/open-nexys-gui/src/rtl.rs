@@ -11,6 +11,8 @@ use eframe::egui::{
 use open_nexys_core::rtl::{Netlist, NodeKind, Schematic, Wire};
 
 const MAX_MATCHES: usize = 200;
+/// Zoom a module opens at when fitting it whole would be smaller.
+const START_SCALE: f32 = 0.9;
 
 pub struct RtlView {
     netlist: Netlist,
@@ -28,6 +30,12 @@ pub struct RtlView {
     focus: Option<usize>,
     /// The module was just opened: choose a readable starting view.
     fresh: bool,
+    /// A net clicked on (its source pin): stays highlighted.
+    selected_net: Option<(usize, usize)>,
+    /// Search results this frame.
+    matches: Vec<usize>,
+    /// Yosys warnings from reading the design (undriven signals and the like).
+    yosys_warnings: Vec<String>,
     error: Option<String>,
 }
 
@@ -103,6 +111,20 @@ fn bezier_at(p: &[Pos2; 4], t: f32) -> Pos2 {
     )
 }
 
+/// The warnings in Yosys' log of reading the design, without repeats.
+fn yosys_warnings(log: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    for l in text.lines() {
+        if let Some(w) = l.split_once("Warning:").map(|(_, w)| w.trim()) {
+            if !w.is_empty() && !out.iter().any(|o| o == w) && out.len() < 50 {
+                out.push(w.to_string());
+            }
+        }
+    }
+    out
+}
+
 impl RtlView {
     /// `entities`: the design's entity names, to give GHDL's module names back their names.
     pub fn load(path: &Path, entities: &[String]) -> Result<Self, String> {
@@ -122,6 +144,9 @@ impl RtlView {
             hovered_wire: None,
             focus: None,
             fresh: true,
+            selected_net: None,
+            matches: Vec::new(),
+            yosys_warnings: yosys_warnings(&path.with_file_name("yosys.log")),
             error: None,
         };
         v.schematic();
@@ -164,6 +189,7 @@ impl RtlView {
         self.pan = Vec2::ZERO;
         self.fresh = true;
         self.selected = None;
+        self.selected_net = None;
         self.hovered_node = None;
         self.hovered_wire = None;
         self.search.clear();
@@ -191,7 +217,18 @@ impl RtlView {
 
     pub fn show(&mut self, ctx: &egui::Context) {
         let mut open = self.open;
-        let title = format!("RTL schematic: {}", self.netlist.name_of(&self.netlist.top));
+        let current = self.module().to_string();
+        let title = format!("RTL schematic: {}", self.netlist.name_of(&current));
+        if let Some(s) = self.schematic() {
+            self.matches = self.matches(&s);
+        }
+        // Backspace / Alt+Left: up one level (unless typing in the search box).
+        let back = ctx.input(|i| {
+            i.key_pressed(egui::Key::Backspace) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft))
+        });
+        if back && !ctx.wants_keyboard_input() && self.path.len() > 1 {
+            self.go_to(self.path.len() - 2);
+        }
         egui::Window::new(title)
             .id(egui::Id::new("rtl-window"))
             .open(&mut open)
@@ -250,16 +287,36 @@ impl RtlView {
             if inst == 1 { "" } else { "s" },
             if ports == 1 { "" } else { "s" }
         ));
+        let warnings: Vec<&String> = s.warnings.iter().chain(&self.yosys_warnings).collect();
+        if !warnings.is_empty() {
+            egui::CollapsingHeader::new(
+                RichText::new(format!(
+                    "⚠ {} warning{}",
+                    warnings.len(),
+                    if warnings.len() == 1 { "" } else { "s" }
+                ))
+                .color(pal.constant),
+            )
+            .default_open(!s.warnings.is_empty())
+            .show(ui, |ui| {
+                for w in warnings {
+                    ui.small(w);
+                }
+            });
+        }
         ui.separator();
         if ui.button("Fit to window").clicked() {
             self.zoom = 1.0;
             self.pan = Vec2::ZERO;
         }
-        ui.weak("Scroll to zoom, drag to move. Click a box to follow its wires; double-click a submodule to open it.");
+        ui.weak(
+            "Scroll to zoom, drag to move. Click a box or a wire to follow it; click a stub (a short \
+             named wire) to jump to its other end; double-click a submodule to open it, Backspace to go back.",
+        );
         ui.separator();
         ui.label("Find a cell, port or signal");
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("e.g. count"));
-        let matches = self.matches(&s);
+        let matches = self.matches.clone();
         if !self.search.trim().is_empty() {
             ui.weak(match matches.len() {
                 0 => "nothing matches".to_string(),
@@ -318,15 +375,15 @@ impl RtlView {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y + i.zoom_delta().ln() * 200.0);
             if scroll != 0.0 {
                 let old = self.zoom;
-                self.zoom = (self.zoom * (scroll / 600.0).exp()).clamp(0.3, 60.0);
+                self.zoom = (self.zoom * (scroll / 600.0).exp()).clamp(0.3, 80.0);
                 let c = area.center() + self.pan;
                 self.pan += (p - c) * (1.0 - self.zoom / old);
             }
         }
-        if std::mem::take(&mut self.fresh) && fit < 0.5 {
-            // Fitting the whole module would make its text unreadable: start at a readable
-            // size on its inputs' side instead ("Fit to window" shows all of it).
-            self.zoom = 0.6 / fit;
+        if std::mem::take(&mut self.fresh) && fit < START_SCALE {
+            // Fitting the whole module would make its text too small: start at a readable
+            // size at its inputs instead (the minimap and "Fit to window" show all of it).
+            self.zoom = START_SCALE / fit;
             let k = fit * self.zoom;
             self.pan = Vec2::new(area.left() + 10.0 - area.center().x + s.width * k / 2.0, 0.0);
         }
@@ -345,72 +402,58 @@ impl RtlView {
         let show_text = k > 0.3;
         let font = |px: f32| FontId::proportional((px * k).clamp(6.0, 40.0));
 
-        let matches = self.matches(&s);
+        let matches = self.matches.clone();
         let focus_node = self.selected.or(self.hovered_node);
-        // A hovered stub lights up the whole net (every wire from the same pin).
-        let hovered_net = self.hovered_wire.filter(|&wi| wi < s.wires.len()).map(|wi| s.wires[wi].from);
-        let wire_hot = |w: &Wire, wi: usize| {
-            Some(wi) == self.hovered_wire
-                || (w.stub && hovered_net == Some(w.from))
-                || focus_node.is_some_and(|n| w.from.0 == n || w.to.0 == n)
-        };
-        let mut stub_sources = std::collections::HashSet::new();
+        // The net under the pointer (or clicked) lights up everywhere it goes.
+        let hot_net = self
+            .hovered_wire
+            .filter(|&wi| wi < s.wires.len())
+            .map(|wi| s.wires[wi].from)
+            .or(self.selected_net);
+        let wire_hot =
+            |w: &Wire| hot_net == Some(w.from) || focus_node.is_some_and(|n| w.from.0 == n || w.to.0 == n);
+        let pin_hot_out = |n: usize, p: usize| s.wires.iter().any(|w| w.from == (n, p) && wire_hot(w));
+        let pin_hot_in = |n: usize, p: usize| s.wires.iter().any(|w| w.to == (n, p) && wire_hot(w));
 
-        // Wires under the boxes; the highlighted ones last.
-        let mut nearest: Option<(usize, f32)> = None;
+        // Wires under the boxes; the highlighted ones last. Stubs are short ticks at the pins;
+        // their names are drawn with the pins below.
+        let mut nearest: Option<(usize, f32, bool)> = None; // (wire, distance, at its sink end)
         let mut order: Vec<usize> = (0..s.wires.len()).collect();
-        order.sort_by_key(|&wi| wire_hot(&s.wires[wi], wi));
+        order.sort_by_key(|&wi| wire_hot(&s.wires[wi]));
+        let mut ticked_out = std::collections::HashSet::new();
         for wi in order {
             let w = &s.wires[wi];
-            let hot = wire_hot(w, wi);
+            let hot = wire_hot(w);
             let width = if w.width > 1 { 2.4 } else { 1.2 } * k.clamp(0.4, 2.0);
             let stroke =
                 Stroke::new(if hot { width + 1.0 } else { width }, if hot { pal.hot } else { pal.wire });
             let ((x0, y0), (x1, y1)) = s.wire_ends(w);
-            let a = at(x0, y0);
+            let (a, b) = (at(x0, y0), at(x1, y1));
+            let mut near = |seg: [Pos2; 2], sink: bool, tol: f32| {
+                if let Some(p) = pointer {
+                    let d = seg_dist(p, seg[0], seg[1]);
+                    if d < tol && nearest.is_none_or(|(_, best, _)| d < best) {
+                        nearest = Some((wi, d, sink));
+                    }
+                }
+            };
             if w.stub {
-                // A short named stub at the input, and one at the source (once per net).
-                let color = if hot { pal.hot } else { pal.wire };
-                let b = at(x1, y1);
-                let mut ends = vec![[b - Vec2::new(14.0 * k, 0.0), b]];
-                if show_text {
-                    painter.text(
-                        ends[0][0] - Vec2::new(3.0, 0.0),
-                        egui::Align2::RIGHT_CENTER,
-                        format!("{} ⏵", w.label),
-                        font(9.0),
-                        color,
-                    );
-                }
-                if stub_sources.insert(w.from) {
-                    ends.push([a, a + Vec2::new(14.0 * k, 0.0)]);
-                    // A pin that also has drawn wires already shows the name there.
-                    let drawn = s.wires.iter().any(|o| o.from == w.from && !o.stub && !o.label.is_empty());
-                    if show_text && !drawn {
-                        painter.text(
-                            ends[1][1] + Vec2::new(3.0, 0.0),
-                            egui::Align2::LEFT_CENTER,
-                            format!("⏵ {}", w.label),
-                            font(9.0),
-                            color,
-                        );
-                    }
-                }
-                for seg in &ends {
-                    painter.line_segment(*seg, stroke);
-                    if let Some(p) = pointer {
-                        let d = seg_dist(p, seg[0], seg[1]);
-                        if d < 6.0 && nearest.is_none_or(|(_, best)| d < best) {
-                            nearest = Some((wi, d));
-                        }
-                    }
+                let tick = [b - Vec2::new(14.0 * k, 0.0), b];
+                painter.line_segment(tick, stroke);
+                near(tick, true, 8.0);
+                if ticked_out.insert(w.from) {
+                    let t = [a, a + Vec2::new(14.0 * k, 0.0)];
+                    painter.line_segment(t, stroke);
+                    near(t, false, 8.0);
                 }
                 continue;
             }
             let pts: Vec<Pos2> = if w.feedback || x1 <= x0 {
-                s.feedback_path(w, wi).into_iter().map(|(x, y)| at(x, y)).collect()
+                let pts: Vec<Pos2> = s.feedback_path(w, wi).into_iter().map(|(x, y)| at(x, y)).collect();
+                painter.add(egui::Shape::line(pts.clone(), stroke));
+                pts
             } else {
-                // A curve per hop between waypoints (one hop when it crosses no column).
+                // Straight runs across columns, curves in the gaps.
                 let hops: Vec<Pos2> = s.wire_points(w).into_iter().map(|(x, y)| at(x, y)).collect();
                 let mut sampled = Vec::new();
                 for seg in hops.windows(2) {
@@ -427,42 +470,16 @@ impl RtlView {
                 }
                 sampled
             };
-            if w.feedback || x1 <= x0 {
-                painter.add(egui::Shape::line(pts.clone(), stroke));
-            }
-            if let Some(p) = pointer {
-                for seg in pts.windows(2) {
-                    let d = seg_dist(p, seg[0], seg[1]);
-                    if d < 5.0 && nearest.is_none_or(|(_, best)| d < best) {
-                        nearest = Some((wi, d));
-                    }
-                }
-            }
-            if show_text && !w.label.is_empty() && !w.feedback {
-                let label = if w.width > 1 { format!("{} /{}", w.label, w.width) } else { w.label.clone() };
-                painter.text(
-                    a + Vec2::new(4.0, -2.0),
-                    egui::Align2::LEFT_BOTTOM,
-                    label,
-                    font(9.0),
-                    if hot { pal.hot } else { pal.wire },
-                );
-            } else if show_text && w.width > 1 && !w.feedback {
-                painter.text(
-                    a + Vec2::new(4.0, -2.0),
-                    egui::Align2::LEFT_BOTTOM,
-                    format!("/{}", w.width),
-                    font(9.0),
-                    pal.wire,
-                );
+            for seg in pts.windows(2) {
+                near([seg[0], seg[1]], false, 5.0);
             }
         }
 
-        // Boxes.
+        // Boxes, pins and the names at them.
         let mut hovered_node = None;
         for (i, n) in s.nodes.iter().enumerate() {
             let r = Rect::from_min_size(at(n.x, n.y), Vec2::new(n.w, n.h) * k);
-            if !area.intersects(r.expand(20.0)) {
+            if !area.intersects(r.expand(200.0 * k)) {
                 continue;
             }
             let (fill, edge) = match n.kind {
@@ -484,9 +501,10 @@ impl RtlView {
             if !show_text {
                 continue;
             }
-            let title_y = match n.kind {
-                NodeKind::Input | NodeKind::Output | NodeKind::Inout if n.subtitle.is_empty() => n.h / 2.0,
-                NodeKind::Input | NodeKind::Output | NodeKind::Inout => 12.0,
+            let port = matches!(n.kind, NodeKind::Input | NodeKind::Output | NodeKind::Inout);
+            let title_y = match (port, n.subtitle.is_empty()) {
+                (true, true) => n.h / 2.0,
+                (true, false) => 12.0,
                 _ => 13.0,
             };
             painter.text(
@@ -505,11 +523,10 @@ impl RtlView {
                     pal.weak,
                 );
             }
-            let is_box = matches!(n.kind, NodeKind::Cell | NodeKind::Instance);
-            for p in &n.inputs {
+            for (pi, p) in n.inputs.iter().enumerate() {
                 let pos = at(n.x, n.y + p.dy);
                 painter.circle_filled(pos, (2.5 * k).clamp(1.0, 4.0), edge);
-                if is_box {
+                if !port {
                     painter.text(
                         pos + Vec2::new(5.0 * k, 0.0),
                         egui::Align2::LEFT_CENTER,
@@ -518,20 +535,37 @@ impl RtlView {
                         pal.weak,
                     );
                 }
+                // Right to left from the pin: the stub tick, the constant, the wire names.
+                let mut right = pos.x - 4.0 * k;
+                if s.wires.iter().any(|w| w.to == (i, pi) && w.stub) {
+                    right -= 13.0 * k;
+                }
                 if let Some(c) = &p.constant {
-                    painter.text(
-                        pos - Vec2::new(5.0 * k, 0.0),
+                    let r = painter.text(
+                        Pos2::new(right, pos.y),
                         egui::Align2::RIGHT_CENTER,
                         c,
                         font(9.0),
                         pal.constant,
                     );
+                    right = r.left() - 6.0 * k;
+                }
+                let label = s.sink_label(i, pi);
+                if !label.is_empty() {
+                    let color = if pin_hot_in(i, pi) { pal.hot } else { pal.wire };
+                    painter.text(
+                        Pos2::new(right, pos.y),
+                        egui::Align2::RIGHT_CENTER,
+                        label,
+                        font(9.0),
+                        color,
+                    );
                 }
             }
-            for p in &n.outputs {
+            for (pi, p) in n.outputs.iter().enumerate() {
                 let pos = at(n.x + n.w, n.y + p.dy);
                 painter.circle_filled(pos, (2.5 * k).clamp(1.0, 4.0), edge);
-                if is_box {
+                if !port {
                     painter.text(
                         pos - Vec2::new(5.0 * k, 0.0),
                         egui::Align2::RIGHT_CENTER,
@@ -540,13 +574,67 @@ impl RtlView {
                         pal.weak,
                     );
                 }
+                let label = s.source_label(i, pi);
+                if !label.is_empty() {
+                    let color = if pin_hot_out(i, pi) { pal.hot } else { pal.wire };
+                    painter.text(
+                        pos + Vec2::new(4.0 * k, -4.0 * k),
+                        egui::Align2::LEFT_BOTTOM,
+                        label,
+                        font(9.0),
+                        color,
+                    );
+                }
             }
         }
 
-        self.hovered_node = hovered_node;
-        self.hovered_wire = if hovered_node.is_some() { None } else { nearest.map(|(w, _)| w) };
-        if resp.clicked() {
+        // Where the view is in the whole module, when it does not all fit.
+        let mut minimap_hit = false;
+        if k > fit * 1.05 {
+            let mw = (area.width() * 0.22).clamp(120.0, 260.0);
+            let mh = (mw * s.height / s.width).clamp(30.0, area.height() * 0.3);
+            let mini = Rect::from_min_size(
+                area.right_bottom() - egui::vec2(mw + 10.0, mh + 10.0),
+                egui::vec2(mw, mh),
+            );
+            let ms = (mw / s.width).min(mh / s.height);
+            let mo = mini.center() - egui::vec2(s.width, s.height) * ms / 2.0;
+            painter.rect_filled(mini.expand(4.0), 4.0, pal.bg.gamma_multiply(0.92));
+            painter.rect_stroke(mini.expand(4.0), 4.0, Stroke::new(1.0_f32, pal.cell_edge));
+            for n in &s.nodes {
+                let r = Rect::from_min_size(mo + egui::vec2(n.x, n.y) * ms, egui::vec2(n.w, n.h) * ms);
+                painter.rect_filled(r, 0.0, pal.cell_edge);
+            }
+            let view =
+                Rect::from_min_max(mo + (area.min - origin) / k * ms, mo + (area.max - origin) / k * ms)
+                    .intersect(mini.expand(4.0));
+            painter.rect_stroke(view, 0.0, Stroke::new(1.5_f32, pal.hot));
+            if let Some(p) = pointer.filter(|p| mini.expand(4.0).contains(*p)) {
+                minimap_hit = true;
+                if resp.clicked() || resp.dragged() {
+                    // Centre the view on the point clicked.
+                    let target = (p - mo) / ms;
+                    self.pan = -(target - egui::vec2(s.width, s.height) / 2.0) * k;
+                }
+            }
+        }
+
+        self.hovered_node = if minimap_hit { None } else { hovered_node };
+        self.hovered_wire =
+            if hovered_node.is_some() || minimap_hit { None } else { nearest.map(|(w, _, _)| w) };
+        if resp.clicked() && !minimap_hit {
             self.selected = hovered_node;
+            self.selected_net = None;
+            if let Some((wi, _, sink)) = nearest.filter(|_| hovered_node.is_none()) {
+                let w = &s.wires[wi];
+                self.selected_net = Some(w.from);
+                // A stub's name is far from the other end: jump there.
+                if w.stub {
+                    let target = if sink { w.from.0 } else { w.to.0 };
+                    self.selected = Some(target);
+                    self.focus = Some(target);
+                }
+            }
         }
         if resp.double_clicked() {
             if let Some(i) = hovered_node {
@@ -556,7 +644,7 @@ impl RtlView {
                 }
             }
         }
-        let tip = if let Some(i) = hovered_node {
+        let tip = if let Some(i) = self.hovered_node {
             let n = &s.nodes[i];
             let mut t = n.detail.join("\n");
             if n.module.is_some() {
@@ -564,19 +652,32 @@ impl RtlView {
             }
             Some(t)
         } else {
-            self.hovered_wire.map(|wi| {
+            nearest.filter(|_| !minimap_hit).map(|(wi, _, sink)| {
                 let w = &s.wires[wi];
                 let (a, b) = (&s.nodes[w.from.0], &s.nodes[w.to.0]);
-                format!(
-                    "{}{} bit{}\nfrom {}.{} to {}.{}",
+                let fanout = s.wires.iter().filter(|o| o.from == w.from).count();
+                let mut t = format!(
+                    "{}{} bit{}\nfrom {}.{} to {}.{}{}",
                     if w.label.is_empty() { String::new() } else { format!("{}: ", w.label) },
                     w.width,
                     if w.width == 1 { "" } else { "s" },
                     a.title,
                     a.outputs[w.from.1].name,
                     b.title,
-                    b.inputs[w.to.1].name
-                )
+                    b.inputs[w.to.1].name,
+                    w.sink_bits
+                );
+                if fanout > 1 {
+                    t.push_str(&format!("\n(the signal goes to {fanout} places)"));
+                }
+                if w.stub {
+                    t.push_str(if sink {
+                        "\nClick to go to where it comes from"
+                    } else {
+                        "\nClick to go to where it goes"
+                    });
+                }
+                t
             })
         };
         if let Some(t) = tip {
