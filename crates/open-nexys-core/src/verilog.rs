@@ -324,7 +324,9 @@ pub fn scan_source(text: &str, file: &Path) -> DesignScan {
             }
             prev_stmt_start = t.is_sym(';')
                 || matches!(t.ident(), Some("begin" | "end" | "generate" | "endgenerate" | "else"))
-                || t.is_sym(':') && j > 0 && toks[j - 1].is("end");
+                || t.is_sym(':') && j > 0 && toks[j - 1].is("end")
+                // `begin : label` (named generate blocks): a statement follows the label.
+                || t.ident().is_some() && j >= 2 && toks[j - 1].is_sym(':') && toks[j - 2].is("begin");
             j += 1;
         }
         // Header names never declared in the body: keep them as single-bit inputs.
@@ -380,6 +382,19 @@ mod tests {
         let dbg = e.port("dbg").unwrap();
         assert!(dbg.is_vector && dbg.range.is_none());
         assert!(scan.instantiated.contains("counter"));
+    }
+
+    #[test]
+    fn instances_in_named_generate_blocks() {
+        let src = "module leaf #(parameter N = 1) (input a, output b); assign b = a; endmodule\n\
+                   module top (input [3:0] x, output [3:0] y);\n\
+                   genvar i;\n\
+                   generate for (i = 0; i < 4; i = i + 1) begin : g\n\
+                   leaf #(.N(12)) u (.a(x[i]), .b(y[i]));\n\
+                   end endgenerate\n\
+                   endmodule\n";
+        let scan = scan_source(src, Path::new("t.v"));
+        assert!(scan.instantiated.contains("leaf"));
     }
 
     #[test]

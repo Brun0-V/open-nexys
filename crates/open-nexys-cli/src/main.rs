@@ -597,16 +597,17 @@ fn cmd_rtl(args: RtlArgs) -> Result<ExitCode, String> {
         }
         Err(e) => return Err(e.to_string()),
     };
-    let nl = rtl::Netlist::load(&path)?;
+    let mut nl = rtl::Netlist::load(&path)?;
+    let entities: Vec<String> = analysis.scan.entities.iter().map(|e| e.name.clone()).collect();
+    nl.name_modules(&entities);
     if args.list {
         for (name, m) in &nl.modules {
             let mark = if *name == nl.top { " (top)" } else { "" };
             if json_mode() {
-                emit(
-                    serde_json::json!({"event": "module", "name": name, "top": *name == nl.top, "cells": m.cells.len()}),
-                );
+                emit(serde_json::json!({"event": "module", "name": nl.name_of(name), "id": name,
+                    "top": *name == nl.top, "cells": m.cells.len()}));
             } else {
-                println!("{name}{mark}: {} cells", m.cells.len());
+                println!("{}{mark}: {} cells", nl.name_of(name), m.cells.len());
             }
         }
         if json_mode() {
@@ -614,9 +615,18 @@ fn cmd_rtl(args: RtlArgs) -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let module = args.module.unwrap_or_else(|| nl.top.clone());
+    let module = match &args.module {
+        Some(m) => {
+            nl.find(m).ok_or_else(|| format!("no module {m} in the design; `--list` shows them"))?.to_string()
+        }
+        None => nl.top.clone(),
+    };
     let sch = rtl::Schematic::layout(&nl, &module)?;
-    let out = args.output.unwrap_or_else(|| path.with_file_name(format!("{module}.svg")));
+    let shown = nl.name_of(&module).to_string();
+    let file: String =
+        shown.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    let out = args.output.unwrap_or_else(|| path.with_file_name(format!("{}.svg", file.trim_matches('_'))));
+    let module = shown;
     std::fs::write(&out, sch.to_svg()).map_err(|e| format!("writing {}: {e}", out.display()))?;
     if json_mode() {
         emit(serde_json::json!({"event": "result", "ok": true, "svg": out.display().to_string(),

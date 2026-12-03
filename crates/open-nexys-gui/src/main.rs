@@ -762,7 +762,10 @@ impl App {
                     .unwrap_or_else(|| "Yosys could not read the design; see the log".into()),
                 e => e.to_string(),
             }) {
-                Ok(path) => match rtl::RtlView::load(&path) {
+                Ok(path) => match rtl::RtlView::load(
+                    &path,
+                    &self.analysis.scan.entities.iter().map(|e| e.name.clone()).collect::<Vec<_>>(),
+                ) {
                     Ok(v) => self.rtl_view = Some(v),
                     Err(e) => self.notice = Some(format!("✖ RTL schematic: {e}")),
                 },

@@ -26,6 +26,8 @@ pub struct RtlView {
     hovered_wire: Option<usize>,
     /// Centre the view on this node next frame.
     focus: Option<usize>,
+    /// The module was just opened: choose a readable starting view.
+    fresh: bool,
     error: Option<String>,
 }
 
@@ -102,8 +104,10 @@ fn bezier_at(p: &[Pos2; 4], t: f32) -> Pos2 {
 }
 
 impl RtlView {
-    pub fn load(path: &Path) -> Result<Self, String> {
-        let netlist = Netlist::load(path)?;
+    /// `entities`: the design's entity names, to give GHDL's module names back their names.
+    pub fn load(path: &Path, entities: &[String]) -> Result<Self, String> {
+        let mut netlist = Netlist::load(path)?;
+        netlist.name_modules(entities);
         let top = netlist.top.clone();
         let mut v = RtlView {
             netlist,
@@ -117,6 +121,7 @@ impl RtlView {
             hovered_node: None,
             hovered_wire: None,
             focus: None,
+            fresh: true,
             error: None,
         };
         v.schematic();
@@ -157,6 +162,7 @@ impl RtlView {
     fn reset_view(&mut self) {
         self.zoom = 1.0;
         self.pan = Vec2::ZERO;
+        self.fresh = true;
         self.selected = None;
         self.hovered_node = None;
         self.hovered_wire = None;
@@ -185,11 +191,11 @@ impl RtlView {
 
     pub fn show(&mut self, ctx: &egui::Context) {
         let mut open = self.open;
-        let title = format!("RTL schematic: {}", self.netlist.top);
+        let title = format!("RTL schematic: {}", self.netlist.name_of(&self.netlist.top));
         egui::Window::new(title)
             .id(egui::Id::new("rtl-window"))
             .open(&mut open)
-            .default_size([1000.0, 700.0])
+            .default_size((ctx.screen_rect().size() * 0.9).min(egui::vec2(1600.0, 1000.0)))
             .resizable(true)
             .collapsible(true)
             .show(ctx, |ui| {
@@ -214,7 +220,8 @@ impl RtlView {
                 if i > 0 {
                     ui.weak("›");
                 }
-                let label = if i == 0 || via == m { m.clone() } else { format!("{via} ({m})") };
+                let m = self.netlist.name_of(m);
+                let label = if i == 0 || via == m { m.to_string() } else { format!("{via}: {m}") };
                 if ui.selectable_label(i + 1 == self.path.len(), label).clicked() && i + 1 < self.path.len() {
                     go = Some(i);
                 }
@@ -236,7 +243,7 @@ impl RtlView {
         let cells = s.nodes.iter().filter(|n| n.kind == NodeKind::Cell).count();
         let inst = s.nodes.iter().filter(|n| n.kind == NodeKind::Instance).count();
         let ports = s.nodes.len() - cells - inst;
-        ui.strong(&s.module);
+        ui.strong(self.netlist.name_of(&s.module));
         ui.label(format!(
             "{cells} cell{}, {inst} submodule{}, {ports} port{}",
             if cells == 1 { "" } else { "s" },
@@ -316,7 +323,13 @@ impl RtlView {
                 self.pan += (p - c) * (1.0 - self.zoom / old);
             }
         }
-        let k = fit * self.zoom;
+        if std::mem::take(&mut self.fresh) && fit < 0.5 {
+            // Fitting the whole module would make its text unreadable: start at a readable
+            // size on its inputs' side instead ("Fit to window" shows all of it).
+            self.zoom = 0.6 / fit;
+            let k = fit * self.zoom;
+            self.pan = Vec2::new(area.left() + 10.0 - area.center().x + s.width * k / 2.0, 0.0);
+        }
         if let Some(i) = self.focus.take() {
             // Centre on the node, at a readable size.
             self.zoom = self.zoom.max(1.0 / fit);
@@ -325,10 +338,11 @@ impl RtlView {
             let c = Vec2::new(n.x + n.w / 2.0 - s.width / 2.0, n.y + n.h / 2.0 - s.height / 2.0) * k;
             self.pan = -c;
         }
+        let k = fit * self.zoom;
         let origin = area.center() + self.pan - Vec2::new(s.width, s.height) * k / 2.0;
         let at = |x: f32, y: f32| origin + Vec2::new(x, y) * k;
         let pointer = resp.hover_pos();
-        let show_text = k > 0.35;
+        let show_text = k > 0.3;
         let font = |px: f32| FontId::proportional((px * k).clamp(6.0, 40.0));
 
         let matches = self.matches(&s);
@@ -370,7 +384,9 @@ impl RtlView {
                 }
                 if stub_sources.insert(w.from) {
                     ends.push([a, a + Vec2::new(14.0 * k, 0.0)]);
-                    if show_text {
+                    // A pin that also has drawn wires already shows the name there.
+                    let drawn = s.wires.iter().any(|o| o.from == w.from && !o.stub && !o.label.is_empty());
+                    if show_text && !drawn {
                         painter.text(
                             ends[1][1] + Vec2::new(3.0, 0.0),
                             egui::Align2::LEFT_CENTER,

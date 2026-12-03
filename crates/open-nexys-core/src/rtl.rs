@@ -84,6 +84,61 @@ pub struct Module {
 pub struct Netlist {
     pub top: String,
     pub modules: BTreeMap<String, Module>,
+    /// Readable names for the modules (see [`Netlist::name_modules`]).
+    pub display: BTreeMap<String, String>,
+}
+
+/// `s32'00000000000000000000000000001100` → `12`; anything else as it is.
+fn yosys_const(v: &str) -> String {
+    let (signed, rest) = match v.strip_prefix('s') {
+        Some(r) => (true, r),
+        None => (false, v),
+    };
+    match rest.split_once('\'') {
+        Some((w, bits))
+            if w.chars().all(|c| c.is_ascii_digit())
+                && !bits.is_empty()
+                && bits.len() <= 64
+                && bits.chars().all(|c| c == '0' || c == '1') =>
+        {
+            let n = u64::from_str_radix(bits, 2).unwrap_or(0);
+            if signed && bits.starts_with('1') && bits.len() < 64 {
+                (n as i64 - (1i64 << bits.len())).to_string()
+            } else {
+                n.to_string()
+            }
+        }
+        _ => v.to_string(),
+    }
+}
+
+/// A readable name for a module of the RTL netlist: Yosys' `$paramod\debounce\N=s32'…1100`
+/// becomes `debounce (N=12)`; GHDL's `counter_Brtl_524_10` becomes `counter (524, 10)` when
+/// `counter` is one of the design's `entities`.
+pub fn display_name(module: &str, entities: &[String]) -> String {
+    if let Some(rest) = module.strip_prefix("$paramod") {
+        // `$paramod\name\P=v\Q=w`, or `$paramod$<hash>\name` for long parameter lists.
+        let mut parts = rest.split('\\').filter(|p| !p.is_empty() && !p.starts_with('$'));
+        let Some(name) = parts.next() else { return module.to_string() };
+        let params: Vec<String> = parts
+            .map(|p| match p.split_once('=') {
+                Some((k, v)) => format!("{k}={}", yosys_const(v)),
+                None => p.to_string(),
+            })
+            .collect();
+        return if params.is_empty() { name.to_string() } else { format!("{name} ({})", params.join(", ")) };
+    }
+    let lower = module.to_ascii_lowercase();
+    for e in entities {
+        let el = e.to_ascii_lowercase();
+        // GHDL: <entity>_B<architecture>[_<generic values>]
+        if let Some(rest) = lower.strip_prefix(&format!("{el}_b")) {
+            let start = module.len() - rest.len();
+            let generics: Vec<&str> = module[start..].split('_').skip(1).filter(|g| !g.is_empty()).collect();
+            return if generics.is_empty() { e.clone() } else { format!("{e} ({})", generics.join(", ")) };
+        }
+    }
+    module.to_string()
 }
 
 fn bits(v: &Value) -> Vec<Bit> {
@@ -202,7 +257,41 @@ impl Netlist {
         let top = top
             .or_else(|| (modules.len() == 1).then(|| modules.keys().next().cloned()).flatten())
             .ok_or("RTL netlist: no top module")?;
-        Ok(Netlist { top, modules })
+        let display = modules.keys().map(|k| (k.clone(), display_name(k, &[]))).collect();
+        Ok(Netlist { top, modules, display })
+    }
+
+    /// Give modules readable names, using the design's entity names to recognise GHDL's.
+    pub fn name_modules(&mut self, entities: &[String]) {
+        for k in self.modules.keys() {
+            self.display.insert(k.clone(), display_name(k, entities));
+        }
+    }
+
+    /// The readable name of a module (its own name if it has none).
+    pub fn name_of<'a>(&'a self, module: &'a str) -> &'a str {
+        self.display.get(module).map(String::as_str).unwrap_or(module)
+    }
+
+    /// A module by its name or its readable name.
+    pub fn find(&self, name: &str) -> Option<&str> {
+        self.modules
+            .keys()
+            .find(|k| k.as_str() == name)
+            .or_else(|| self.modules.keys().find(|k| self.name_of(k).eq_ignore_ascii_case(name)))
+            .or_else(|| {
+                // `debounce` for `debounce (N=12)`, when there is only one of them.
+                let mut it = self.modules.keys().filter(|k| {
+                    self.name_of(k).split(" (").next().is_some_and(|b| b.eq_ignore_ascii_case(name))
+                });
+                let first = it.next();
+                if it.next().is_some() {
+                    None
+                } else {
+                    first
+                }
+            })
+            .map(String::as_str)
     }
 }
 
@@ -263,8 +352,9 @@ pub struct Wire {
     pub feedback: bool,
     /// Waypoints between the columns it crosses (forward wires that skip columns).
     pub via: Vec<(f32, f32)>,
-    /// Drawn as a named stub at each end instead of a line: clocks, and long wires of nets
-    /// that go to many places (they would cross the whole drawing).
+    /// Drawn as a named stub at each end instead of a line: clocks, wires crossing more than
+    /// six columns, and long wires of nets that go to many places (they would cross the
+    /// whole drawing).
     pub stub: bool,
 }
 
@@ -471,7 +561,9 @@ impl Schematic {
         }
         for c in &m.cells {
             let i = nodes.len();
-            let instance = !c.kind.starts_with('$');
+            // A module of the design (Yosys names parameterised ones `$paramod…`), or a
+            // black box such as a vendor primitive.
+            let instance = nl.modules.contains_key(&c.kind) || !c.kind.starts_with('$');
             let mut inputs = Vec::new();
             let mut outputs = Vec::new();
             // Data inputs first in a sensible order (A, B, S; D, CLK, EN, …), as Yosys names them.
@@ -510,7 +602,7 @@ impl Schematic {
             }
             let width = c.params.iter().find(|(k, _)| k == "WIDTH" || k == "Y_WIDTH").map(|(_, v)| v.clone());
             let (title, subtitle) = if instance {
-                (c.name.clone(), c.kind.clone())
+                (c.name.clone(), nl.name_of(&c.kind).to_string())
             } else {
                 let sub = match &width {
                     Some(w) if w != "1" => format!("{w} bits"),
@@ -520,7 +612,7 @@ impl Schematic {
             };
             let mut detail = Vec::new();
             if instance {
-                detail.push(format!("instance {} of {}", c.name, c.kind));
+                detail.push(format!("instance {} of {}", c.name, nl.name_of(&c.kind)));
             } else {
                 detail.push(format!("{} ({})", cell_title(&c.kind), c.kind));
                 if !c.auto_name {
@@ -852,21 +944,44 @@ impl Schematic {
         for w in &self.wires {
             *fanout.entry(w.from).or_default() += 1;
         }
+        // Unnamed sources get a unique name (`MUX#3.Y`): several `MUX.Y` stubs would be
+        // ambiguous. The number is also in the box's tooltip.
+        let mut nth: HashMap<String, usize> = HashMap::new();
+        let mut ids: HashMap<usize, usize> = HashMap::new();
+        for (i, nd) in self.nodes.iter().enumerate() {
+            if nd.kind == NodeKind::Cell {
+                let k = nth.entry(nd.title.clone()).or_default();
+                *k += 1;
+                ids.insert(i, *k);
+            }
+        }
+        let mut tagged: Vec<usize> = Vec::new();
         for w in &mut self.wires {
             let span = layer[w.from.0].abs_diff(layer[w.to.0]);
             if span <= 1 {
                 continue;
             }
             let clock = self.nodes[w.to.0].inputs[w.to.1].name.eq_ignore_ascii_case("clk");
-            w.stub = clock || fanout[&w.from] >= 4 || (w.feedback && span > 3);
+            w.stub = clock || fanout[&w.from] >= 4 || span > 6 || (w.feedback && span > 3);
             if w.stub && w.label.is_empty() {
                 let d = &self.nodes[w.from.0];
+                let pin = &d.outputs[w.from.1].name;
                 w.label = match d.kind {
-                    NodeKind::Cell | NodeKind::Instance => {
-                        format!("{}.{}", d.title, d.outputs[w.from.1].name)
+                    NodeKind::Cell => {
+                        format!("{}#{}.{pin}", d.title, ids.get(&w.from.0).copied().unwrap_or(0))
                     }
+                    NodeKind::Instance => format!("{}.{pin}", d.title),
                     _ => d.title.clone(),
                 };
+                tagged.push(w.from.0);
+            }
+        }
+        tagged.sort_unstable();
+        tagged.dedup();
+        for i in tagged {
+            if let Some(k) = ids.get(&i) {
+                let tag = format!("shown as {}#{k} on wire stubs", self.nodes[i].title);
+                self.nodes[i].detail.insert(1, tag);
             }
         }
     }
@@ -937,7 +1052,8 @@ impl Schematic {
             let ((x0, y0), (x1, y1)) = self.wire_ends(w);
             let label = esc(&w.label);
             let _ = writeln!(o, "<path d=\"M{x1:.1},{y1:.1} h-14\" stroke=\"#4a6fa5\" fill=\"none\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" text-anchor=\"end\" fill=\"#4a6fa5\">{label} ▸</text>", x1 - 16.0, y1 + 3.0);
-            if stub_sources.insert(w.from) {
+            let drawn = self.wires.iter().any(|o| o.from == w.from && !o.stub && !o.label.is_empty());
+            if stub_sources.insert(w.from) && !drawn {
                 let _ = writeln!(o, "<path d=\"M{x0:.1},{y0:.1} h14\" stroke=\"#4a6fa5\" fill=\"none\"/><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" fill=\"#4a6fa5\">▸ {label}</text>", x0 + 16.0, y0 + 3.0);
             }
         }
@@ -1125,6 +1241,40 @@ mod tests {
         }
         assert_eq!(s.wires.iter().filter(|w| w.stub).count(), 3);
         assert!(s.to_svg().contains("clk ▸"));
+    }
+
+    #[test]
+    fn parameterised_verilog_modules_are_submodules() {
+        let json = r#"{"modules": {
+          "$paramod\\pwm\\W=s32'00000000000000000000000000001000": {"attributes": {}, "ports": {
+              "clk": {"direction": "input", "bits": [2]}, "out": {"direction": "output", "bits": [3]}},
+            "cells": {}, "netnames": {}},
+          "top": {"attributes": {"top": 1}, "ports": {
+              "clk": {"direction": "input", "bits": [2]}, "led": {"direction": "output", "bits": [3]}},
+            "cells": {"p": {"type": "$paramod\\pwm\\W=s32'00000000000000000000000000001000",
+              "port_directions": {"clk": "input", "out": "output"}, "connections": {"clk": [2], "out": [3]}}},
+            "netnames": {}}}}"#;
+        let nl = Netlist::parse(json).unwrap();
+        let s = Schematic::layout(&nl, "top").unwrap();
+        let p = s.nodes.iter().find(|n| n.title == "p").unwrap();
+        assert_eq!(p.kind, NodeKind::Instance);
+        assert_eq!(p.subtitle, "pwm (W=8)");
+        assert!(p.module.is_some());
+    }
+
+    #[test]
+    fn readable_module_names() {
+        assert_eq!(
+            display_name("$paramod\\debounce\\N=s32'00000000000000000000000000001100", &[]),
+            "debounce (N=12)"
+        );
+        assert_eq!(display_name("$paramod\\pwm\\W=32'1000\\INV=s4'1111", &[]), "pwm (W=8, INV=-1)");
+        let ents = vec!["counter".to_string(), "my_Bus".to_string()];
+        assert_eq!(display_name("counter_Brtl_524_10", &ents), "counter (524, 10)");
+        assert_eq!(display_name("pattern_Brtl", &["pattern".into()]), "pattern");
+        // Not an entity of the design: left alone.
+        assert_eq!(display_name("my_Bus", &ents), "my_Bus");
+        assert_eq!(display_name("top", &ents), "top");
     }
 
     #[test]
