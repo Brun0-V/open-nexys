@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+Released together with `open-nexys` 0.7.0.
+
+- New *Open Nexys: Simulate Testbench* command, plus a ▷ button on `tb_*.vhd` / `*_tb.vhd`
+  files: runs the testbench with GHDL, reports failed `assert`s in the Problems panel and
+  opens the waveform in Surfer or GTKWave. Needs `open-nexys` 0.7 or later.
+- Windows: when the board has no USB driver yet, the programming error offers *Install
+  driver*, which sets up Windows' own WinUSB driver (one administrator prompt) and programs
+  again. Adept is no longer needed.
+
+`open-nexys` 0.7.0 also adds a chip layout view to its graphical interface.
+
 ## 0.6.3
 
 Released together with `open-nexys` 0.6.3, whose graphical interface colours the build log
