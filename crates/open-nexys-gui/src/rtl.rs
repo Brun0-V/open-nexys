@@ -397,7 +397,10 @@ impl RtlView {
             // size at its inputs instead (the minimap and "Fit to window" show all of it).
             self.zoom = START_SCALE / fit;
             let k = fit * self.zoom;
-            self.pan = Vec2::new(area.left() + 10.0 - area.center().x + s.width * k / 2.0, 0.0);
+            // Top left: the inputs, and the first band of a wrapped design.
+            let x = area.left() + 10.0 - area.center().x + s.width * k / 2.0;
+            let y = (area.top() + 10.0 - area.center().y + s.height * k / 2.0).max(0.0);
+            self.pan = Vec2::new(x, y);
         }
         if let Some(i) = self.focus.take() {
             // Centre on the node, at a readable size.
