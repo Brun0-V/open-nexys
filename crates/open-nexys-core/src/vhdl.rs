@@ -16,6 +16,8 @@ pub struct Entity {
     pub file: PathBuf,
     pub line: usize,
     pub ports: Vec<Port>,
+    /// Generic names in declaration order (VHDL; Verilog parameters are not listed).
+    pub generics: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,12 +197,13 @@ pub fn scan_source(text: &str, file: &Path) -> DesignScan {
             if let (Some(name), Some(is)) = (toks.get(i + 1), toks.get(i + 2)) {
                 if name.kind == Kind::Ident && is.is_kw("is") {
                     owner = None;
-                    let (ports, next) = parse_entity_body(&toks, i + 3);
+                    let (ports, generics, next) = parse_entity_body(&toks, i + 3);
                     scan.entities.push(Entity {
                         name: name.text.clone(),
                         file: file.to_path_buf(),
                         line: toks[i].line,
                         ports,
+                        generics,
                     });
                     i = next;
                     continue;
@@ -234,15 +237,36 @@ pub fn scan_source(text: &str, file: &Path) -> DesignScan {
 
 /// Parse from just after `entity X is` to the end of the entity. Returns ports and the
 /// index of the first token after the entity declaration.
-fn parse_entity_body(toks: &[Token], mut i: usize) -> (Vec<Port>, usize) {
+fn parse_entity_body(toks: &[Token], mut i: usize) -> (Vec<Port>, Vec<String>, usize) {
     let mut ports = Vec::new();
+    let mut generics = Vec::new();
     while i < toks.len() {
         let t = &toks[i];
         if t.is_kw("end") || t.is_kw("begin") {
-            return (ports, i + 1);
+            return (ports, generics, i + 1);
         }
         if t.is_kw("generic") && toks.get(i + 1).is_some_and(|t| t.is_sym('(')) {
-            i = skip_parens(toks, i + 1);
+            let end = skip_parens(toks, i + 1);
+            // `A, B : natural := 1; C : boolean`: the names before each `:` at depth 1.
+            let mut depth = 0;
+            let mut names: Vec<String> = Vec::new();
+            let mut in_names = true;
+            for t in &toks[i + 1..end] {
+                if t.is_sym('(') {
+                    depth += 1;
+                } else if t.is_sym(')') {
+                    depth -= 1;
+                } else if depth == 1 && t.is_sym(':') {
+                    generics.append(&mut names);
+                    in_names = false;
+                } else if depth == 1 && t.is_sym(';') {
+                    names.clear();
+                    in_names = true;
+                } else if depth == 1 && in_names && t.kind == Kind::Ident {
+                    names.push(t.text.clone());
+                }
+            }
+            i = end;
             continue;
         }
         if t.is_kw("port") && toks.get(i + 1).is_some_and(|t| t.is_sym('(')) {
@@ -254,7 +278,7 @@ fn parse_entity_body(toks: &[Token], mut i: usize) -> (Vec<Port>, usize) {
         }
         i += 1;
     }
-    (ports, i)
+    (ports, generics, i)
 }
 
 /// Given the index of an opening paren, return the index just past its matching close.

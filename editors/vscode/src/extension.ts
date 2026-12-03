@@ -455,6 +455,9 @@ async function simulate(uri?: vscode.Uri): Promise<void> {
 // RTL schematic
 
 let rtlPanel: vscode.WebviewPanel | undefined;
+/** The modules opened in the panel, top first: (module, how it was reached). */
+let rtlPath: { module: string; via: string }[] = [];
+let rtlDir = "";
 
 /** Draw the design's RTL schematic (`open-nexys rtl`) in a panel; asks which module when there are several. */
 async function rtlSchematic(): Promise<void> {
@@ -468,9 +471,8 @@ async function rtlSchematic(): Promise<void> {
   }
   await vscode.workspace.saveAll(false);
   busy = true;
-  let res;
   try {
-    res = await vscode.window.withProgress(
+    const res = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: "Open Nexys: reading the design (Yosys)" },
       () =>
         cli.run(["rtl", "--list"], dir, (e) => {
@@ -479,7 +481,7 @@ async function rtlSchematic(): Promise<void> {
           }
         }),
     );
-    let result = res.events.find((e): e is ResultEvent => e.event === "result");
+    const result = res.events.find((e): e is ResultEvent => e.event === "result");
     if (!result) {
       void vscode.window
         .showErrorMessage("Open Nexys: the RTL schematic needs a newer open-nexys CLI (0.8 or later).", "Download update")
@@ -492,57 +494,96 @@ async function rtlSchematic(): Promise<void> {
       return;
     }
     const modules = res.events.filter((e): e is ModuleEvent => e.event === "module");
-    let module = modules.find((m) => m.top)?.name;
+    const top = modules.find((m) => m.top);
+    let pick = top;
     if (modules.length > 1) {
-      const pick = await vscode.window.showQuickPick(
+      const chosen = await vscode.window.showQuickPick(
         [...modules]
           .sort((a, b) => Number(b.top) - Number(a.top))
-          .map((m) => ({ label: m.name, description: `${m.top ? "top · " : ""}${m.cells} cells` })),
-        { placeHolder: "Which module?" },
+          .map((m) => ({ label: m.name, description: `${m.top ? "top · " : ""}${m.cells} cells`, m })),
+        { placeHolder: "Which module? (submodules can also be opened from the drawing)" },
       );
-      if (!pick) {
+      if (!chosen) {
         return;
       }
-      module = pick.label;
+      pick = chosen.m;
     }
-    res = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: "Open Nexys: drawing the RTL schematic" },
-      () => cli.run(["rtl", ...(module ? ["--module", module] : [])], dir, () => undefined),
-    );
-    result = res.events.find((e): e is ResultEvent => e.event === "result");
-    if (!result?.ok || !result.svg) {
-      output.show(true);
-      void vscode.window.showErrorMessage(`Open Nexys: ${result?.error ?? "could not draw the schematic"}`);
-      return;
-    }
-    showSvg(`RTL: ${result.module ?? module ?? "design"}`, fs.readFileSync(result.svg, "utf8"));
+    rtlDir = dir;
+    rtlPath = pick ? [{ module: pick.id ?? pick.name, via: pick.name }] : [];
   } finally {
     busy = false;
   }
+  await drawRtl();
 }
 
-function showSvg(title: string, svg: string): void {
+/** Draw the last module of `rtlPath` in the panel. */
+async function drawRtl(): Promise<void> {
+  const cur = rtlPath[rtlPath.length - 1];
+  const res = await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Window, title: "Open Nexys: drawing the RTL schematic" },
+    () => cli.run(["rtl", ...(cur ? ["--module", cur.module] : [])], rtlDir, () => undefined),
+  );
+  const result = res.events.find((e): e is ResultEvent => e.event === "result");
+  if (!result?.ok || !result.svg) {
+    output.show(true);
+    void vscode.window.showErrorMessage(`Open Nexys: ${result?.error ?? "could not draw the schematic"}`);
+    return;
+  }
+  showSvg(`RTL: ${result.module ?? "design"}`, fs.readFileSync(result.svg, "utf8"), rtlPath.map((p) => p.via));
+}
+
+function showSvg(title: string, svg: string, crumbs: string[]): void {
   if (!rtlPanel) {
     rtlPanel = vscode.window.createWebviewPanel("openNexysRtl", title, vscode.ViewColumn.Beside, {
       enableScripts: true,
     });
     rtlPanel.onDidDispose(() => (rtlPanel = undefined));
+    rtlPanel.webview.onDidReceiveMessage((m: { open?: string; via?: string; back?: number }) => {
+      if (m.open) {
+        rtlPath.push({ module: m.open, via: m.via ?? m.open });
+        void drawRtl();
+      } else if (m.back !== undefined && m.back < rtlPath.length - 1) {
+        rtlPath = rtlPath.slice(0, m.back + 1);
+        void drawRtl();
+      }
+    });
   }
   rtlPanel.title = title;
   const nonce = Math.random().toString(36).slice(2);
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const crumbHtml = crumbs
+    .map((c, i) => (i + 1 < crumbs.length ? `<a href="#" data-back="${i}">${esc(c)}</a>` : `<b>${esc(c)}</b>`))
+    .join(" › ");
   rtlPanel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#fafafa}#v{transform-origin:0 0;cursor:grab}
-#h{position:fixed;right:8px;bottom:6px;font:11px sans-serif;color:#666;background:#fffd;padding:2px 6px;border-radius:4px}</style>
-</head><body><div id="v">${svg}</div><div id="h">scroll to zoom, drag to move, hover for details</div>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#fafafa;font:12px sans-serif}#v{transform-origin:0 0;cursor:grab}
+#bar{position:fixed;left:0;right:0;top:0;z-index:2;background:#fffe;border-bottom:1px solid #ccc;padding:4px 8px;display:flex;gap:10px;align-items:center;color:#333}
+#bar a{color:#0060c0}#q{width:180px}#n{color:#666}
+.hot rect{stroke:#e07000!important;stroke-width:2.5px}path.hot{stroke:#e07000!important;stroke-width:3px}
+g[data-module]{cursor:pointer}</style>
+</head><body><div id="bar">${crumbHtml}<input id="q" placeholder="find a cell, port or signal"><span id="n"></span>
+<span style="margin-left:auto;color:#888">scroll: zoom · drag: move · click: follow wires · double-click a submodule: open · Backspace: back</span></div>
+<div id="v">${svg}</div>
 <script nonce="${nonce}">
-const v=document.getElementById('v');let s=1,x=0,y=0,d=null;
+const vs=acquireVsCodeApi();const v=document.getElementById('v');let s=1,x=0,y=30,d=null,moved=false;
 const svg=v.querySelector('svg');const w=svg.width.baseVal.value,h=svg.height.baseVal.value;
-s=Math.min(innerWidth/w,innerHeight/h,1.5);x=(innerWidth-w*s)/2;y=(innerHeight-h*s)/2;
+s=Math.min(innerWidth/w,(innerHeight-30)/h,1.5);if(s<0.6){s=0.9;x=10}else{x=(innerWidth-w*s)/2;y=30+(innerHeight-30-h*s)/2}
 const put=()=>v.style.transform='translate('+x+'px,'+y+'px) scale('+s+')';put();
 addEventListener('wheel',e=>{e.preventDefault();const k=Math.exp(-e.deltaY/600);x=e.clientX-(e.clientX-x)*k;y=e.clientY-(e.clientY-y)*k;s*=k;put();},{passive:false});
-addEventListener('mousedown',e=>{d=[e.clientX-x,e.clientY-y];});addEventListener('mouseup',()=>d=null);
-addEventListener('mousemove',e=>{if(d){x=e.clientX-d[0];y=e.clientY-d[1];put();}});
+v.addEventListener('mousedown',e=>{d=[e.clientX-x,e.clientY-y];moved=false;});addEventListener('mouseup',()=>d=null);
+addEventListener('mousemove',e=>{if(d){x=e.clientX-d[0];y=e.clientY-d[1];moved=true;put();}});
+const nodes=[...svg.querySelectorAll('g[data-node]')],paths=[...svg.querySelectorAll('path[data-from]')];
+const clear=()=>{nodes.forEach(n=>n.classList.remove('hot'));paths.forEach(p=>p.classList.remove('hot'));};
+v.addEventListener('click',e=>{if(moved)return;clear();const g=e.target.closest('g[data-node]');if(g){g.classList.add('hot');const i=g.dataset.node;
+ paths.forEach(p=>{if(p.dataset.from===i||p.dataset.to===i)p.classList.add('hot')});}
+ const p=e.target.closest('path[data-from]');if(p){paths.forEach(q=>{if(q.dataset.from===p.dataset.from)q.classList.add('hot')});}});
+v.addEventListener('dblclick',e=>{const g=e.target.closest('g[data-module]');if(g)vs.postMessage({open:g.dataset.module,via:g.dataset.via});});
+document.querySelectorAll('a[data-back]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();vs.postMessage({back:+a.dataset.back});}));
+addEventListener('keydown',e=>{if(e.key==='Backspace'&&document.activeElement!==q&&${crumbs.length}>1)vs.postMessage({back:${crumbs.length - 2}});});
+const q=document.getElementById('q'),n=document.getElementById('n');
+q.addEventListener('input',()=>{clear();const t=q.value.trim().toLowerCase();if(!t){n.textContent='';return;}
+ const hit=nodes.filter(g=>g.textContent.toLowerCase().includes(t));hit.forEach(g=>g.classList.add('hot'));n.textContent=hit.length+' match'+(hit.length===1?'':'es');
+ if(hit[0]){const r=hit[0].querySelector('rect');const bx=+r.getAttribute('x'),by=+r.getAttribute('y');s=Math.max(s,0.9);x=innerWidth/2-bx*s;y=innerHeight/2-by*s;put();}});
 </script></body></html>`;
   rtlPanel.reveal(vscode.ViewColumn.Beside, true);
 }

@@ -764,7 +764,13 @@ impl App {
             }) {
                 Ok(path) => match rtl::RtlView::load(
                     &path,
-                    &self.analysis.scan.entities.iter().map(|e| e.name.clone()).collect::<Vec<_>>(),
+                    &self
+                        .analysis
+                        .scan
+                        .entities
+                        .iter()
+                        .map(|e| (e.name.clone(), e.generics.clone()))
+                        .collect::<Vec<_>>(),
                 ) {
                     Ok(v) => self.rtl_view = Some(v),
                     Err(e) => self.notice = Some(format!("✖ RTL schematic: {e}")),

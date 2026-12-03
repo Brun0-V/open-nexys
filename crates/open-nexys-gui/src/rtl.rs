@@ -127,7 +127,7 @@ fn yosys_warnings(log: &Path) -> Vec<String> {
 
 impl RtlView {
     /// `entities`: the design's entity names, to give GHDL's module names back their names.
-    pub fn load(path: &Path, entities: &[String]) -> Result<Self, String> {
+    pub fn load(path: &Path, entities: &[open_nexys_core::rtl::EntityNames]) -> Result<Self, String> {
         let mut netlist = Netlist::load(path)?;
         netlist.name_modules(entities);
         let top = netlist.top.clone();
@@ -207,8 +207,11 @@ impl RtlView {
             .enumerate()
             .filter(|(i, n)| {
                 hit(&n.title)
+                    || hit(&n.subtitle)
                     || n.detail.iter().any(|d| hit(d))
-                    || s.wires.iter().any(|w| (w.from.0 == *i) && hit(&w.label))
+                    || n.outputs.iter().any(|p| hit(&p.net))
+                    // Signals arriving at it too (`sw[0]` at a mux's select).
+                    || s.wires.iter().any(|w| (w.from.0 == *i || w.to.0 == *i) && hit(&w.label))
             })
             .map(|(i, _)| i)
             .take(MAX_MATCHES)
@@ -309,10 +312,19 @@ impl RtlView {
             self.zoom = 1.0;
             self.pan = Vec2::ZERO;
         }
-        ui.weak(
-            "Scroll to zoom, drag to move. Click a box or a wire to follow it; click a stub (a short \
-             named wire) to jump to its other end; double-click a submodule to open it, Backspace to go back.",
-        );
+        ui.weak("Scroll to zoom, drag to move. Click a box or a wire to follow it; double-click a submodule to open it, Backspace to go back.");
+        egui::CollapsingHeader::new("How to read it").default_open(false).show(ui, |ui| {
+            for line in [
+                "Left to right: inputs, the logic in the order signals flow, outputs. Wires going back left run under the boxes: they are loops through registers.",
+                "A short wire with a name (clk ⏵) is cut to keep the drawing clear: it continues wherever the same name appears. Hover it to light the whole signal, click it to jump to the other end.",
+                "Thick wires are buses; /8 is the width. A name like [15:1]: lfsr[14:0] at an input says which bits go where.",
+                "Orange at an input is a constant: 1, 4'b0011, or a pattern where _ is a bit from a wire and ? one driven by nothing.",
+                "MUX: input 1 when S is 1. MUX (parallel), from case / select: the case whose when is 1, else the last input.",
+                "Purple boxes are submodules (double-click to open), green ones the module's ports.",
+            ] {
+                ui.small(line);
+            }
+        });
         ui.separator();
         ui.label("Find a cell, port or signal");
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("e.g. count"));

@@ -63,6 +63,8 @@ export interface ResultEvent {
 export interface ModuleEvent {
   event: "module";
   name: string;
+  /** The netlist's own module name (for `--module`); `name` is the readable one. */
+  id?: string;
   top: boolean;
   cells: number;
 }

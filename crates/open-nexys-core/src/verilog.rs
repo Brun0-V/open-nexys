@@ -341,7 +341,13 @@ pub fn scan_source(text: &str, file: &Path) -> DesignScan {
                 });
             }
         }
-        scan.entities.push(Entity { name: name.to_string(), file: file.to_path_buf(), line, ports });
+        scan.entities.push(Entity {
+            name: name.to_string(),
+            file: file.to_path_buf(),
+            line,
+            ports,
+            generics: Vec::new(),
+        });
         i = j + 1;
     }
     scan

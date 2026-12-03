@@ -598,7 +598,8 @@ fn cmd_rtl(args: RtlArgs) -> Result<ExitCode, String> {
         Err(e) => return Err(e.to_string()),
     };
     let mut nl = rtl::Netlist::load(&path)?;
-    let entities: Vec<String> = analysis.scan.entities.iter().map(|e| e.name.clone()).collect();
+    let entities: Vec<rtl::EntityNames> =
+        analysis.scan.entities.iter().map(|e| (e.name.clone(), e.generics.clone())).collect();
     nl.name_modules(&entities);
     if args.list {
         for (name, m) in &nl.modules {

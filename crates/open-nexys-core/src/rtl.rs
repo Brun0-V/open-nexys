@@ -112,10 +112,13 @@ fn yosys_const(v: &str) -> String {
     }
 }
 
+/// A design entity for [`display_name`]: its name and its generics in declaration order.
+pub type EntityNames = (String, Vec<String>);
+
 /// A readable name for a module of the RTL netlist: Yosys' `$paramod\debounce\N=s32'…1100`
-/// becomes `debounce (N=12)`; GHDL's `counter_Brtl_524_10` becomes `counter (524, 10)` when
-/// `counter` is one of the design's `entities`.
-pub fn display_name(module: &str, entities: &[String]) -> String {
+/// becomes `debounce (N=12)`; GHDL's `counter_Brtl_524_10` becomes `counter (MAX=524, W=10)`
+/// when `counter` is one of the design's `entities` (generic names from it).
+pub fn display_name(module: &str, entities: &[EntityNames]) -> String {
     if let Some(rest) = module.strip_prefix("$paramod") {
         // `$paramod\name\P=v\Q=w`, or `$paramod$<hash>\name` for long parameter lists.
         let mut parts = rest.split('\\').filter(|p| !p.is_empty() && !p.starts_with('$'));
@@ -129,13 +132,20 @@ pub fn display_name(module: &str, entities: &[String]) -> String {
         return if params.is_empty() { name.to_string() } else { format!("{name} ({})", params.join(", ")) };
     }
     let lower = module.to_ascii_lowercase();
-    for e in entities {
+    for (e, gnames) in entities {
         let el = e.to_ascii_lowercase();
         // GHDL: <entity>_B<architecture>[_<generic values>]
         if let Some(rest) = lower.strip_prefix(&format!("{el}_b")) {
             let start = module.len() - rest.len();
-            let generics: Vec<&str> = module[start..].split('_').skip(1).filter(|g| !g.is_empty()).collect();
-            return if generics.is_empty() { e.clone() } else { format!("{e} ({})", generics.join(", ")) };
+            let values: Vec<&str> = module[start..].split('_').skip(1).filter(|g| !g.is_empty()).collect();
+            // GHDL lists every generic's value, in order: name them when the counts agree
+            // (an architecture name with `_` in it would shift them).
+            let shown: Vec<String> = if values.len() == gnames.len() {
+                gnames.iter().zip(&values).map(|(n, v)| format!("{n}={v}")).collect()
+            } else {
+                values.iter().map(|v| v.to_string()).collect()
+            };
+            return if shown.is_empty() { e.clone() } else { format!("{e} ({})", shown.join(", ")) };
         }
     }
     module.to_string()
@@ -334,7 +344,7 @@ impl Netlist {
     }
 
     /// Give modules readable names, using the design's entity names to recognise GHDL's.
-    pub fn name_modules(&mut self, entities: &[String]) {
+    pub fn name_modules(&mut self, entities: &[EntityNames]) {
         for k in self.modules.keys() {
             self.display.insert(k.clone(), display_name(k, entities));
         }
@@ -430,9 +440,9 @@ pub struct Wire {
     pub feedback: bool,
     /// Waypoints between the columns it crosses (forward wires that skip columns).
     pub via: Vec<(f32, f32)>,
-    /// Drawn as a named stub at each end instead of a line: clocks, wires crossing more than
-    /// six columns, and long wires of nets that go to many places (they would cross the
-    /// whole drawing).
+    /// Drawn as a named stub at each end instead of a line: clocks, forward wires crossing more
+    /// than six columns, long wires of nets that go to many places (they would cross the
+    /// whole drawing), and wires between the bands of a wrapped design.
     pub stub: bool,
 }
 
@@ -447,6 +457,9 @@ pub struct Schematic {
     pub height: f32,
     /// Left and right edge of each column.
     pub columns: Vec<(f32, f32)>,
+    /// The band of each column: a very long design is wrapped into bands stacked top to
+    /// bottom (band 0 first), joined by stubs.
+    pub bands: Vec<usize>,
 }
 
 /// (node, pin) of a schematic.
@@ -454,6 +467,8 @@ type PinRef = (usize, usize);
 
 /// Layout units (pixels at zoom 1).
 pub const PIN_SPACING: f32 = 18.0;
+/// Space between the bands of a wrapped design.
+const BAND_GAP: f32 = 60.0;
 /// Width of a character of the 9-unit label font, generously (proportional fonts vary).
 pub const LABEL_PX: f32 = 5.6;
 pub const HEADER: f32 = 34.0;
@@ -753,6 +768,11 @@ impl Schematic {
             let mut detail = Vec::new();
             if instance {
                 detail.push(format!("instance {} of {}", c.name, nl.name_of(&c.kind)));
+                if !nl.modules.contains_key(&c.kind) {
+                    detail.push(
+                        "black box: its contents are not part of the design (e.g. a vendor primitive)".into(),
+                    );
+                }
             } else {
                 detail.push(format!("{} ({})", cell_title(&c.kind), c.kind));
                 match c.kind.as_str() {
@@ -898,6 +918,7 @@ impl Schematic {
             width: 0.0,
             height: 0.0,
             columns: Vec::new(),
+            bands: Vec::new(),
         };
         s.place();
         Ok(s)
@@ -983,6 +1004,7 @@ impl Schematic {
         }
 
         self.size_nodes();
+        self.bands = self.choose_bands(&layer, last);
         self.choose_stubs(&layer);
 
         // Wires that skip columns get a waypoint in each column they cross, ordered and placed
@@ -1067,10 +1089,17 @@ impl Schematic {
         let (src_w, sink_w) = self.label_widths(&cols, n);
         let mut col_x = Vec::with_capacity(cols.len());
         let mut col_w = Vec::with_capacity(cols.len());
-        let mut x = MARGIN;
+        // The first column of each band leaves room for the text at its inputs.
+        let mut x = MARGIN + sink_w.first().copied().unwrap_or(0.0);
+        let mut right_edge: f32 = 0.0;
         for (l, col) in cols.iter().enumerate() {
             let w = col.iter().filter(|&&v| v < n).map(|&v| self.nodes[v].w).fold(0.0, f32::max).max(20.0);
+            if l > 0 && self.bands[l] != self.bands[l - 1] {
+                x = MARGIN + sink_w[l]; // a new band starts at the left again
+            }
             col_x.push(x);
+            // The names at the outputs of a band's last column stick out to the right.
+            right_edge = right_edge.max(x + w + src_w[l]);
             col_w.push(w);
             let next = sink_w.get(l + 1).copied().unwrap_or(0.0);
             x += w + COL_GAP.max(src_w[l] + next + 50.0);
@@ -1115,12 +1144,23 @@ impl Schematic {
                 }
             }
         }
-        // Start at the top margin.
-        let top = iy.iter().copied().fold(f32::INFINITY, f32::min);
-        if top.is_finite() {
-            for y in &mut iy {
-                *y += MARGIN - top;
+        // Bands top to bottom, each starting below the one before; the first at the margin.
+        let nbands = self.bands.iter().max().map_or(1, |b| b + 1);
+        let mut bottom = MARGIN - BAND_GAP;
+        for b in 0..nbands {
+            let in_band: Vec<usize> = (0..items).filter(|&v| self.bands[item_layer[v]] == b).collect();
+            let top = in_band.iter().map(|&v| iy[v]).fold(f32::INFINITY, f32::min);
+            if !top.is_finite() {
+                continue;
             }
+            let shift = bottom + BAND_GAP - top;
+            let mut low: f32 = 0.0;
+            for &v in &in_band {
+                iy[v] += shift;
+                low = low.max(iy[v] + item_h(v));
+            }
+            // Room for the loops under the band.
+            bottom = low + if nbands > 1 { 14.0 + 6.0 * 12.0 } else { 0.0 };
         }
 
         let mut ix = vec![0f32; items];
@@ -1154,7 +1194,7 @@ impl Schematic {
                 })
                 .collect();
         }
-        self.width = x - COL_GAP + MARGIN;
+        self.width = right_edge + MARGIN;
         let any_loop = self.wires.iter().any(|w| w.feedback && !w.stub);
         // Feedback wires loop under the design.
         self.height = height + MARGIN + if any_loop { 14.0 + 6.0 * 12.0 } else { 0.0 };
@@ -1195,6 +1235,35 @@ impl Schematic {
     }
 
     /// Mark the wires drawn as stubs (see [`Wire::stub`]) and make sure they have a name.
+    /// The band of each column (see [`Schematic::bands`]): one band unless the design is far
+    /// wider than tall, then as many as make it about 16:10, cut at equal widths.
+    fn choose_bands(&self, layer: &[usize], last: usize) -> Vec<usize> {
+        let ncols = last + 1;
+        let mut col_w = vec![0f32; ncols];
+        let mut col_h = vec![0f32; ncols];
+        for (i, nd) in self.nodes.iter().enumerate() {
+            col_w[layer[i]] = col_w[layer[i]].max(nd.w);
+            col_h[layer[i]] += nd.h + ROW_GAP;
+        }
+        let widths: Vec<f32> = col_w.iter().map(|w| w + COL_GAP).collect();
+        let total: f32 = widths.iter().sum();
+        let tall = col_h.iter().copied().fold(0.0, f32::max).max(300.0);
+        if ncols < 12 || total < 2.5 * tall {
+            return vec![0; ncols];
+        }
+        let n = ((total / (1.6 * tall)).sqrt().round() as usize).clamp(1, ncols / 4);
+        let per = total / n as f32;
+        let mut acc = 0.0;
+        widths
+            .iter()
+            .map(|w| {
+                let b = ((acc + w / 2.0) / per) as usize;
+                acc += w;
+                b.min(n - 1)
+            })
+            .collect()
+    }
+
     fn choose_stubs(&mut self, layer: &[usize]) {
         let mut fanout: HashMap<(usize, usize), usize> = HashMap::new();
         for w in &self.wires {
@@ -1214,11 +1283,14 @@ impl Schematic {
         let mut tagged: Vec<usize> = Vec::new();
         for w in &mut self.wires {
             let span = layer[w.from.0].abs_diff(layer[w.to.0]);
-            if span <= 1 {
+            let other_band = self.bands[layer[w.from.0]] != self.bands[layer[w.to.0]];
+            if span <= 1 && !other_band {
                 continue;
             }
             let clock = self.nodes[w.to.0].inputs[w.to.1].name.eq_ignore_ascii_case("clk");
-            w.stub = clock || fanout[&w.from] >= 4 || span > 6 || (w.feedback && span > 3);
+            // Register loops are what an RTL view is for: they stay drawn (under the boxes)
+            // unless the net is a clock or goes to many places.
+            w.stub = other_band || clock || fanout[&w.from] >= 4 || (span > 6 && !w.feedback);
             if w.stub && w.label.is_empty() {
                 let d = &self.nodes[w.from.0];
                 let pin = &d.outputs[w.from.1].name;
@@ -1374,6 +1446,7 @@ impl Schematic {
             .nodes
             .iter()
             .filter(|n| n.x < hi && n.x + n.w > lo)
+            .filter(|n| self.bands.get(n.layer) == self.bands.get(self.nodes[w.from.0].layer))
             .map(|n| n.y + n.h)
             .fold(y0.max(y1), f32::max);
         let below = lowest + 14.0 + 6.0 * (k % 12) as f32;
@@ -1410,7 +1483,13 @@ impl Schematic {
                 }
             }
             let title = if w.label.is_empty() { format!("{} bits", w.width) } else { w.label.clone() };
-            let _ = writeln!(o, "<path d=\"{d}\" fill=\"none\" stroke=\"{WIRE}\" stroke-width=\"{sw}\"><title>{}</title></path>", esc(&title));
+            let _ = writeln!(
+                o,
+                "<path d=\"{d}\" fill=\"none\" stroke=\"{WIRE}\" stroke-width=\"{sw}\" data-from=\"{}\" data-to=\"{}\"><title>{}</title></path>",
+                w.from.0,
+                w.to.0,
+                esc(&title)
+            );
         }
         for (i, n) in self.nodes.iter().enumerate() {
             let (fill, stroke) = match n.kind {
@@ -1420,7 +1499,8 @@ impl Schematic {
             };
             let _ = writeln!(
                 o,
-                "<g><title>{}</title><rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"4\" fill=\"{fill}\" stroke=\"{stroke}\"/>",
+                "<g data-node=\"{i}\"{}><title>{}</title><rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"4\" fill=\"{fill}\" stroke=\"{stroke}\"/>",
+                n.module.as_ref().map(|m| format!(" data-module=\"{}\" data-via=\"{}\"", esc(m).replace('"', "&quot;"), esc(&n.title))).unwrap_or_default(),
                 esc(&n.detail.join("\n")),
                 n.x,
                 n.y,
@@ -1641,9 +1721,15 @@ mod tests {
             "debounce (N=12)"
         );
         assert_eq!(display_name("$paramod\\pwm\\W=32'1000\\INV=s4'1111", &[]), "pwm (W=8, INV=-1)");
-        let ents = vec!["counter".to_string(), "my_Bus".to_string()];
-        assert_eq!(display_name("counter_Brtl_524_10", &ents), "counter (524, 10)");
-        assert_eq!(display_name("pattern_Brtl", &["pattern".into()]), "pattern");
+        let ents: Vec<EntityNames> = vec![
+            ("counter".into(), vec!["MAX".into(), "W".into()]),
+            ("my_Bus".into(), vec![]),
+            ("uart".into(), vec![]),
+        ];
+        assert_eq!(display_name("counter_Brtl_524_10", &ents), "counter (MAX=524, W=10)");
+        // Generic names unknown: the values only.
+        assert_eq!(display_name("uart_Brtl_434", &ents), "uart (434)");
+        assert_eq!(display_name("pattern_Brtl", &[("pattern".into(), vec![])]), "pattern");
         // Not an entity of the design: left alone.
         assert_eq!(display_name("my_Bus", &ents), "my_Bus");
         assert_eq!(display_name("top", &ents), "top");

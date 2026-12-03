@@ -18,7 +18,7 @@ fn designs() -> Vec<(String, Netlist)> {
         }
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
-    assert!(out.len() >= 7, "fixtures missing");
+    assert!(out.len() >= 8, "fixtures missing");
     out
 }
 
@@ -119,8 +119,15 @@ fn every_module_lays_out_cleanly() {
                     }
                 }
             }
-            // Labels: not over each other, not over boxes.
+            // Labels: not over each other, not over boxes, not off the drawing.
             let ls = labels(&s);
+            for (t, r) in &ls {
+                assert!(
+                    r.x0 >= 0.0 && r.x1 <= s.width + 1.0,
+                    "{what}: label {t:?} is off the drawing ({r:?}, width {})",
+                    s.width
+                );
+            }
             for (a, (ta, ra)) in ls.iter().enumerate() {
                 for (tb, rb) in &ls[a + 1..] {
                     assert!(!ra.overlaps(rb), "{what}: label {ta:?} is printed over {tb:?}");
@@ -153,7 +160,7 @@ fn every_module_lays_out_cleanly() {
             checked += 1;
         }
     }
-    assert!(checked >= 16, "only {checked} modules");
+    assert!(checked >= 17, "only {checked} modules");
 }
 
 #[test]
@@ -174,4 +181,20 @@ fn ports_keep_declaration_order() {
     assert_eq!(names, ["clk", "rst", "start", "data", "tx", "busy"]);
     let top: Vec<&str> = nl.modules[&nl.top].ports.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(top, ["clk", "btn", "rx", "tx", "led"]);
+}
+
+#[test]
+fn long_pipelines_wrap_into_bands() {
+    let nl = designs().into_iter().find(|(f, _)| f == "r_big.rtl.json").unwrap().1;
+    let s = Schematic::layout(&nl, &nl.top).unwrap();
+    let bands = s.bands.iter().max().unwrap() + 1;
+    assert!(bands >= 3, "a 64-stage pipeline should wrap ({bands} band)");
+    let aspect = s.width / s.height;
+    assert!((0.8..4.0).contains(&aspect), "{} x {}", s.width, s.height);
+    // Wires between bands are stubs; none is drawn across.
+    for w in &s.wires {
+        if s.bands[s.nodes[w.from.0].layer] != s.bands[s.nodes[w.to.0].layer] {
+            assert!(w.stub, "{w:?}");
+        }
+    }
 }
