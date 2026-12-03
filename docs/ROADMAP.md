@@ -7,8 +7,7 @@ front-ends don't care which backend produced the `.bit`.
 
 ```
 VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR ─► BitGen ─► .bit     (Stage A: ISE)
-      └─► GHDL+Yosys ─► EDIF ─┘                                       (B1: hybrid)
-          GHDL+Yosys ─► open P&R (nextpnr) ─► open bitstream writer   (B2–B4: fully open)
+      └─► GHDL+Yosys ─► Open Nexys pack/place/route ─► bitstream ─► .bit   (Stage B: fully open)
 ```
 
 ## Stage A: ISE backend
@@ -51,8 +50,9 @@ bitstream database for the Spartan-3E family, under 0BSD/Apache-2.0. Open Nexys 
 - [x] Timing analysis: *estimated*. Logic delays come from Xilinx's data sheet (DS312);
       routing delays are estimated per wire type, since only ISE's speed files have them.
 - [x] Make the open flow the default
-- [ ] Hardware tests of carry chains, LUT RAM, block RAM, multipliers, DCMs and tristate
-      pins (so far they pass the self-check and simulation only)
+- [x] Hardware tests of carry chains, LUT RAM, block RAM, multipliers, DCMs and tristate
+      pins (21 designs on a Nexys 2 500K, see OPEN_FLOW.md)
+- [ ] Hardware tests on a Nexys 2 1200K
 - [ ] Measured routing delays, to make the timing estimate exact
 - [ ] Wide-LUT muxes (MUXF5–MUXF8), DCM phase shift, differential IO standards
 

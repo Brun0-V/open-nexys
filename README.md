@@ -10,7 +10,7 @@ Open Nexys offers several ways to build and program your designs:
 - **Command line:** run `open-nexys build` and `open-nexys program` from your terminal.
 - **VS Code integration:** build and program directly from your editor, with diagnostics displayed in the Problems panel.
 
-Before building, Open Nexys checks your design and pin constraints for common mistakes, such as invalid pin assignments, conflicting pins, or constraints that refer to ports that don't exist. Errors include file and line information, making them easier to track down without having to dig through ISE's output.
+Before building, Open Nexys checks your design and pin constraints for common mistakes, such as invalid pin assignments, conflicting pins, or constraints that refer to ports that don't exist. Errors include file and line information, so you don't have to dig through the tools' output.
 
 Open Nexys is free and open source under the MIT license.
 
@@ -67,7 +67,8 @@ Open Nexys relies on external tools to synthesize the design. Choose one of the 
 | Download size | Included in every download above | ~6 GB |
 | Supported designs | Logic, counters and adders, LUT RAM, block RAM and ROMs, multipliers, DCM clock generators, tristate and `inout` pins, IO standards | All Nexys 2 designs |
 | Timing check | Estimated from the data sheet | Exact |
-| Additional features | No additional features; see [programming the board](docs/PROGRAMMING.md) | Includes the USB programming driver on Windows |
+| USB driver for programming on Windows | Install Digilent's free Adept 2 Runtime; see [programming the board](docs/PROGRAMMING.md) | Included |
+| USB driver for programming on Linux | Not needed: Open Nexys has a built-in programmer | Not needed |
 | Installation guide | [The open-source flow](docs/OPEN_FLOW.md) | [Installing ISE](docs/INSTALL_ISE.md) |
 
 > [!NOTE]
@@ -90,6 +91,8 @@ A successful check looks something like this:
 [ok] programmer Digilent Adept: C:\WINDOWS\System32\djtg.dll
 ```
 
+On Linux, the programmer line reads `[ok] programmer built-in USB`.
+
 If something is missing or misconfigured, `doctor` reports it along with instructions to help you fix it.
 
 ---
@@ -109,7 +112,7 @@ The [examples/blinky](examples/blinky) folder contains a complete project you ca
 2. Select your board: **Nexys 2 500K** or **1200K**. The FPGA chip marking identifies which version you have: XC3S500E or XC3S1200E.
 3. Fix any issues reported under *Checks*.
 4. Click **▶ Build bitstream**. A simple design typically takes about 20 seconds to build (a minute or more with ISE).
-5. Connect the board, switch it on, and click **⚡ Program FPGA**.
+5. Connect the board, switch it on, and click **⚡ Program FPGA**. On Linux, the first time you do this Open Nexys asks for your password to allow access to the board over USB.
 
 Use *File → Save project* to save your file list and settings to a `nexys.toml` file. You can then reopen the project without having to add your files again.
 
@@ -144,11 +147,10 @@ See the [extension's guide](editors/vscode/README.md) for more details.
 
 Programming the FPGA directly is temporary: the design is lost when the board is powered off. To have it load automatically at startup, write the bitstream to the board's flash memory instead.
 
-1. Use **Write to flash** in the graphical interface, or run `open-nexys program --flash`.
-2. Set the board's **MODE jumper to ROM**.
+1. Set the board's **MODE jumper to ROM**. With the jumper on JTAG, the board ignores the flash at startup.
+2. Use **Write to flash** in the graphical interface, or run `open-nexys program --flash`.
 
-> [!IMPORTANT]
-> Programming the flash makes the design persistent across power cycles. Make sure the MODE jumper is set to ROM if you want the FPGA to load the stored design at startup.
+After writing, Open Nexys checks that the FPGA started from the flash, and shows a warning if the jumper needs to be moved.
 
 See [Programming the board](docs/PROGRAMMING.md) for further details, including USB driver installation and troubleshooting.
 
@@ -209,7 +211,7 @@ Here are some examples of errors and warnings reported by Open Nexys:
 error: nexys2.ucf:30: net `sw<0>` is not a port of top entity `system_top` (comment it out, or allow unmatched constraints)
 error: nexys2.ucf:31: pin K14 is assigned to both `led<3>` (line 20) and `led<8>`
 error: nexys2.ucf:12: missing ';' at the end of this line (the statement on line 13 was read as part of it)
-warning: system_top.vhd:30: top-level port without a LOC constraint: an<3>; ISE will pick a pin at random
+warning: system_top.vhd:30: top-level port without a LOC constraint: an<3>; the open-source flow stops with an error, and ISE would place it on a random pin
 ```
 
 These checks help catch mistakes in the source files and pin assignments before the build starts. When a tool fails (ISE in particular), Open Nexys reports the first error and, where possible, suggests how to fix it.

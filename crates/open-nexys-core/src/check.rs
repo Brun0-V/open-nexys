@@ -200,7 +200,7 @@ pub fn check_constraints(
                 };
                 diags.push(
                     Diagnostic::warning(format!(
-                        "top-level port without a LOC constraint: {list}; ISE will pick a pin at random"
+                        "top-level port without a LOC constraint: {list}; the open-source flow stops with an error, and ISE would place it on a random pin"
                     ))
                     .at(&top.file, top.line),
                 );

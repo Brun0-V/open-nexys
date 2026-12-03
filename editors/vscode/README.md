@@ -17,10 +17,12 @@ VS Code. Mistakes in your VHDL and `.ucf` files are underlined as you save.
 2. **Let it download the Open Nexys tool.** The first time you use it, it offers to download
    the `open-nexys` command-line tool for you. Say yes. (Already have it? It's found on
    your `PATH`.)
-3. **Install a toolchain**, if you haven't: the open-source tools, which are the default
-   ([guide](https://github.com/Brun0-V/open-nexys/blob/main/docs/OPEN_FLOW.md)), or
-   Xilinx ISE 14.7
+3. **Toolchain:** nothing to install. The downloaded tool already includes the open-source
+   tools, which are the default. Install Xilinx ISE 14.7 only if you want to use it instead
    ([guide](https://github.com/Brun0-V/open-nexys/blob/main/docs/INSTALL_ISE.md)).
+   To program the board on Windows, install Digilent's free Adept 2 Runtime
+   ([guide](https://github.com/Brun0-V/open-nexys/blob/main/docs/PROGRAMMING.md)); on Linux
+   nothing is needed.
 4. Run **Open Nexys: Show Toolchain Status** from the Command Palette
    (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) to check that everything is found.
 

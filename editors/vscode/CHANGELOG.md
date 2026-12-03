@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3
+
+Released together with `open-nexys` 0.6.3, whose graphical interface colours the build log
+and its messages, fits the log to the window, and opens the *.ucf* picker in the folder of
+your HDL files. Clearer documentation. No changes to the extension itself.
+
 ## 0.6.2
 
 Released together with `open-nexys` 0.6.2, which programs the Nexys 2 with a built-in USB
