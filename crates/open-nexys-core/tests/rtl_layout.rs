@@ -280,3 +280,24 @@ fn loops_keep_clear_of_labels_and_each_other() {
         }
     }
 }
+
+#[test]
+fn repeated_bits_are_one_label() {
+    // `r = 0` compares a sign-extended r: r[7] fills bits 31..8.
+    let nl = designs().into_iter().find(|(f, _)| f == "alu.rtl.json").unwrap().1;
+    let s = Schematic::layout(&nl, &nl.top).unwrap();
+    let i = s.nodes.iter().position(|n| n.title == "= 0" && n.inputs[0].width == 32).unwrap();
+    assert_eq!(s.sink_label(i, 0), "[31:8]: r[7] ×24, [7:0]: r");
+    // No input text anywhere grows into a paragraph.
+    for (file, nl) in designs() {
+        for module in nl.modules.keys() {
+            let s = Schematic::layout(&nl, module).unwrap();
+            for (i, n) in s.nodes.iter().enumerate() {
+                for p in 0..n.inputs.len() {
+                    let t = s.sink_label(i, p);
+                    assert!(t.chars().count() <= 48, "{file} / {}: {t:?}", n.title);
+                }
+            }
+        }
+    }
+}

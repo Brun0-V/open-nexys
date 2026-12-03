@@ -34,6 +34,8 @@ pub struct RtlView {
     selected_net: Option<(usize, usize)>,
     /// Clicks on a source's stub so far, per net: each click goes to the next place it arrives.
     stub_hops: HashMap<(usize, usize), usize>,
+    /// The canvas last frame (its rect and scale), for the minimap in the side panel.
+    last_view: Option<(Rect, f32)>,
     /// Search results this frame.
     matches: Vec<usize>,
     /// Yosys warnings from reading the design (undriven signals and the like).
@@ -148,6 +150,7 @@ impl RtlView {
             fresh: true,
             selected_net: None,
             stub_hops: HashMap::new(),
+            last_view: None,
             matches: Vec::new(),
             yosys_warnings: yosys_warnings(&path.with_file_name("yosys.log")),
             error: None,
@@ -316,6 +319,7 @@ impl RtlView {
             self.zoom = 1.0;
             self.pan = Vec2::ZERO;
         }
+        self.minimap(ui, &s, &pal);
         ui.weak("Scroll to zoom, drag to move. Click a box or a wire to follow it; double-click a submodule to open it, Backspace to go back.");
         egui::CollapsingHeader::new("How to read it").default_open(false).show(ui, |ui| {
             for line in [
@@ -375,6 +379,42 @@ impl RtlView {
         });
     }
 
+    /// The whole module small, with the part in view framed; click or drag to move there.
+    /// Shown only when the module does not all fit.
+    fn minimap(&mut self, ui: &mut egui::Ui, s: &Schematic, pal: &Palette) {
+        let Some((area, zoom)) = self.last_view else { return };
+        if zoom <= 1.05 {
+            return;
+        }
+        let mw = ui.available_width().max(60.0);
+        let mh = (mw * s.height / s.width).clamp(30.0, 200.0);
+        let (resp, painter) = ui.allocate_painter(egui::vec2(mw, mh), Sense::click_and_drag());
+        let mini = resp.rect;
+        painter.rect_filled(mini, 3.0, pal.bg);
+        let inner = mini.shrink(4.0);
+        let ms = (inner.width() / s.width).min(inner.height() / s.height);
+        let mo = inner.center() - egui::vec2(s.width, s.height) * ms / 2.0;
+        // The canvas: scale k, origin as in `canvas`.
+        let fit = ((area.width() - 20.0) / s.width).min((area.height() - 20.0) / s.height).clamp(0.02, 1.5);
+        let k = fit * self.zoom;
+        let origin = area.center() + self.pan - egui::vec2(s.width, s.height) * k / 2.0;
+        // The part in view, shaded, under the boxes.
+        let view = Rect::from_min_max(mo + (area.min - origin) / k * ms, mo + (area.max - origin) / k * ms)
+            .intersect(mini.shrink(1.0));
+        painter.rect_filled(view, 0.0, pal.hot.gamma_multiply(0.18));
+        for n in &s.nodes {
+            let r = Rect::from_min_size(mo + egui::vec2(n.x, n.y) * ms, egui::vec2(n.w, n.h) * ms);
+            painter.rect_filled(r, 0.0, pal.cell_edge);
+        }
+        painter.rect_stroke(view, 0.0, Stroke::new(1.5_f32, pal.hot));
+        if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.clicked() || resp.dragged()) {
+            // Centre the view on the point.
+            let target = (p - mo) / ms;
+            self.pan = -(target - egui::vec2(s.width, s.height) / 2.0) * k;
+        }
+        resp.on_hover_text("Click or drag to move the view");
+    }
+
     fn canvas(&mut self, ui: &mut egui::Ui) {
         let pal = Palette::new(ui.visuals().dark_mode);
         let Some(s) = self.schematic() else { return };
@@ -398,7 +438,7 @@ impl RtlView {
         }
         if std::mem::take(&mut self.fresh) && fit < START_SCALE {
             // Fitting the whole module would make its text too small: start at a readable
-            // size at its inputs instead (the minimap and "Fit to window" show all of it).
+            // size at its inputs instead (the minimap beside it and "Fit to window" show all of it).
             self.zoom = START_SCALE / fit;
             let k = fit * self.zoom;
             // Top left: the inputs, and the first band of a wrapped design.
@@ -607,44 +647,10 @@ impl RtlView {
             }
         }
 
-        // Where the view is in the whole module, when it does not all fit.
-        let mut minimap_hit = false;
-        if k > fit * 1.05 {
-            let mw = (area.width() * 0.22).clamp(120.0, 260.0);
-            let mh = (mw * s.height / s.width).clamp(30.0, area.height() * 0.3);
-            let mini = Rect::from_min_size(
-                area.right_bottom() - egui::vec2(mw + 10.0, mh + 10.0),
-                egui::vec2(mw, mh),
-            );
-            let ms = (mw / s.width).min(mh / s.height);
-            let mo = mini.center() - egui::vec2(s.width, s.height) * ms / 2.0;
-            // Faint until the pointer is over it, so the drawing shows through.
-            let near = pointer.is_some_and(|p| mini.expand(24.0).contains(p));
-            let a = if near { 1.0 } else { 0.35 };
-            painter.rect_filled(mini.expand(4.0), 4.0, pal.bg.gamma_multiply(if near { 0.92 } else { 0.25 }));
-            painter.rect_stroke(mini.expand(4.0), 4.0, Stroke::new(1.0_f32, pal.cell_edge.gamma_multiply(a)));
-            for n in &s.nodes {
-                let r = Rect::from_min_size(mo + egui::vec2(n.x, n.y) * ms, egui::vec2(n.w, n.h) * ms);
-                painter.rect_filled(r, 0.0, pal.cell_edge.gamma_multiply(a));
-            }
-            let view =
-                Rect::from_min_max(mo + (area.min - origin) / k * ms, mo + (area.max - origin) / k * ms)
-                    .intersect(mini.expand(4.0));
-            painter.rect_stroke(view, 0.0, Stroke::new(1.5_f32, pal.hot.gamma_multiply(a.max(0.6))));
-            if let Some(p) = pointer.filter(|p| mini.expand(4.0).contains(*p)) {
-                minimap_hit = true;
-                if resp.clicked() || resp.dragged() {
-                    // Centre the view on the point clicked.
-                    let target = (p - mo) / ms;
-                    self.pan = -(target - egui::vec2(s.width, s.height) / 2.0) * k;
-                }
-            }
-        }
-
-        self.hovered_node = if minimap_hit { None } else { hovered_node };
-        self.hovered_wire =
-            if hovered_node.is_some() || minimap_hit { None } else { nearest.map(|(w, _, _)| w) };
-        if resp.clicked() && !minimap_hit {
+        self.last_view = Some((area, k / fit));
+        self.hovered_node = hovered_node;
+        self.hovered_wire = if hovered_node.is_some() { None } else { nearest.map(|(w, _, _)| w) };
+        if resp.clicked() {
             self.selected = hovered_node;
             self.selected_net = None;
             if let Some((wi, _, sink)) = nearest.filter(|_| hovered_node.is_none()) {
@@ -684,7 +690,7 @@ impl RtlView {
             }
             Some(t)
         } else {
-            nearest.filter(|_| !minimap_hit).map(|(wi, _, sink)| {
+            nearest.map(|(wi, _, sink)| {
                 let w = &s.wires[wi];
                 let (a, b) = (&s.nodes[w.from.0], &s.nodes[w.to.0]);
                 let fanout = s.wires.iter().filter(|o| o.from == w.from).count();

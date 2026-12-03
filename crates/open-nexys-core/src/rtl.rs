@@ -913,7 +913,11 @@ impl Schematic {
                 for (b, k) in bs.into_iter().zip(at) {
                     let together = match (cur.0.last(), cur.1.last()) {
                         (Some(lb), Some(&lk)) => {
-                            lk + 1 == k && matches!((pos(lb), pos(&b)), (Some(x), Some(y)) if x + 1 == y)
+                            let repeat = cur.0.iter().all(|x| *x == b); // `{24{r[7]}}`: sign extension
+                            let next = cur.0.len() == 1 || cur.0[0] != cur.0[1];
+                            lk + 1 == k
+                                && (repeat
+                                    || next && matches!((pos(lb), pos(&b)), (Some(x), Some(y)) if x + 1 == y))
                         }
                         _ => true,
                     };
@@ -934,11 +938,22 @@ impl Schematic {
                     // Runs are contiguous where they land.
                     format!("[{}:{}]", at[at.len() - 1], at[0])
                 };
+                // One bit repeated (`r[7] ×24`), else the bits' own name.
+                let label = if bs.len() > 1 && bs.iter().all(|b| *b == bs[0]) {
+                    let one = net_label(&m.nets, &bs[..1]);
+                    if one.is_empty() {
+                        one
+                    } else {
+                        format!("{one} ×{}", bs.len())
+                    }
+                } else {
+                    net_label(&m.nets, &bs)
+                };
                 wires.push(Wire {
                     from: (dn, dp),
                     to: (*node, *pin),
                     width: bs.len(),
-                    label: net_label(&m.nets, &bs),
+                    label,
                     sink_bits,
                     feedback: false,
                     via: Vec::new(),
@@ -1402,10 +1417,11 @@ impl Schematic {
             if (w.stub || partial) && w.label.is_empty() {
                 let d = &self.nodes[w.from.0];
                 let pin = &d.outputs[w.from.1].name;
+                let id = ids.get(&w.from.0).copied().unwrap_or(0);
                 w.label = match d.kind {
-                    NodeKind::Cell => {
-                        format!("{}#{}.{pin}", d.title, ids.get(&w.from.0).copied().unwrap_or(0))
-                    }
+                    // A cell with one output needs no pin name: `=#3`, `MUX#13`.
+                    NodeKind::Cell if d.outputs.len() == 1 => format!("{}#{id}", d.title),
+                    NodeKind::Cell => format!("{}#{id}.{pin}", d.title),
                     NodeKind::Instance => format!("{}.{pin}", d.title),
                     _ => d.title.clone(),
                 };
@@ -1509,7 +1525,11 @@ impl Schematic {
             .filter(|w| {
                 // A slice of a bus (`r[7]`) is named where it arrives: the source shows `r`.
                 let slice = !w.label.is_empty() && w.label != self.nodes[w.from.0].outputs[w.from.1].net;
-                w.to == (node, pin) && (w.stub || slice || !w.sink_bits.is_empty())
+                // `led[3]` arriving at bit 3 of the output port `led` says nothing new.
+                let own = self.nodes[node].kind == NodeKind::Output
+                    && !w.stub
+                    && w.label == format!("{}{}", self.nodes[node].title, w.sink_bits);
+                w.to == (node, pin) && !own && (w.stub || slice || !w.sink_bits.is_empty())
             })
             .map(|w| {
                 let top = w

@@ -486,7 +486,7 @@ async function rtlSchematic(): Promise<void> {
     const result = res.events.find((e): e is ResultEvent => e.event === "result");
     if (!result) {
       void vscode.window
-        .showErrorMessage("Open Nexys: the RTL schematic needs a newer open-nexys CLI (0.8 or later).", "Download update")
+        .showErrorMessage("Open Nexys: the RTL schematic needs a newer open-nexys CLI (0.7.1 or later).", "Download update")
         .then((p) => p && vscode.commands.executeCommand("openNexys.downloadCli"));
       return;
     }
