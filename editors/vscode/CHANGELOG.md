@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.1: RTL viewer UI overhaul
+
+Released together with `open-nexys` 0.7.1.
+
+- New *Open Nexys: Show RTL Schematic* command: draws the design as you wrote it (adders,
+  comparators, multiplexers, registers, submodules) in a panel. Search for a signal, click a
+  box or wire to follow it, click a stub to jump to its other end, double-click a
+  submodule to open it, and go back with the breadcrumb or Backspace. Needs `open-nexys`
+  0.7.1 or later.
+
+`open-nexys` 0.7.1 overhauls the RTL schematic in its graphical interface:
+
+- Every signal named once; inputs say which bits go where (`[15:1]: lfsr[14:0]`,
+  `[31:8]: r[7] ×24`) and show constant patterns; `?` only for bits driven by nothing.
+- Case statements get one input per case next to the select that picks it.
+- Wires and register loops never cross boxes or labels; loops get their own lanes.
+- Ports in declaration order; module names with generics (`uart_tx (DIV=434)`).
+- Very long designs wrap into bands; a minimap in the side panel; big modules open
+  zoomed in at their inputs.
+- Hovering or clicking a wire lights the whole net; stubs jump to each place they
+  arrive; Backspace / Alt+Left go back; a *How to read it* legend.
+- Warnings for bits driven twice or not at all; inout pins drawn both ways.
+
 ## 0.7.0
 
 Released together with `open-nexys` 0.7.0.
