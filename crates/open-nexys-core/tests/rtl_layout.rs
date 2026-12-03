@@ -18,7 +18,7 @@ fn designs() -> Vec<(String, Netlist)> {
         }
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
-    assert!(out.len() >= 8, "fixtures missing");
+    assert!(out.len() >= 10, "fixtures missing");
     out
 }
 
@@ -96,10 +96,10 @@ fn every_module_lays_out_cleanly() {
                 }
             }
             // Wires (curves sampled, loops along their runs) stay off other boxes.
-            for (k, w) in s.wires.iter().enumerate().filter(|(_, w)| !w.stub) {
+            for w in s.wires.iter().filter(|w| !w.stub) {
                 let ((x0, _), (x1, _)) = s.wire_ends(w);
                 let loops = w.feedback || x1 <= x0;
-                let pts = if loops { s.feedback_path(w, k) } else { s.wire_points(w) };
+                let pts = if loops { s.feedback_path(w) } else { s.wire_points(w) };
                 for seg in pts.windows(2) {
                     let ((ax, ay), (bx2, by)) = (seg[0], seg[1]);
                     for t in 1..24 {
@@ -181,6 +181,11 @@ fn ports_keep_declaration_order() {
     assert_eq!(names, ["clk", "rst", "start", "data", "tx", "busy"]);
     let top: Vec<&str> = nl.modules[&nl.top].ports.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(top, ["clk", "btn", "rx", "tx", "led"]);
+    // And drawn in that order, top to bottom.
+    let s = Schematic::layout(&nl, &nl.top).unwrap();
+    let mut ins: Vec<&_> = s.nodes.iter().filter(|n| n.kind == NodeKind::Input).collect();
+    ins.sort_by(|a, b| a.y.total_cmp(&b.y));
+    assert_eq!(ins.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), ["clk", "btn", "rx"]);
 }
 
 #[test]
@@ -195,6 +200,83 @@ fn long_pipelines_wrap_into_bands() {
     for w in &s.wires {
         if s.bands[s.nodes[w.from.0].layer] != s.bands[s.nodes[w.to.0].layer] {
             assert!(w.stub, "{w:?}");
+        }
+    }
+}
+
+#[test]
+fn input_labels_never_misstate_bits() {
+    for (file, nl) in designs() {
+        for module in nl.modules.keys() {
+            let s = Schematic::layout(&nl, module).unwrap();
+            for (i, n) in s.nodes.iter().enumerate() {
+                for (p, pin) in n.inputs.iter().enumerate() {
+                    let text = s.sink_label(i, p);
+                    let what =
+                        format!("{file} / {} / {}.{}: {text:?}", nl.name_of(module), n.title, pin.name);
+                    // `?` means driven by nothing: only where the bit pattern says so.
+                    let undriven = pin.constant.as_deref().is_some_and(|c| c.contains('?'));
+                    assert!(!text.split(", ").any(|t| t.ends_with('?')) || undriven, "{what}");
+                    // Every wire says which bits it carries and where they land.
+                    assert!(!text.contains("bits]"), "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn reordered_bits_keep_their_mapping() {
+    // mix = {a[3:0], 4'b1010, b, 3'b0, a[7:4]}
+    let nl = designs().into_iter().find(|(f, _)| f == "edge_concat.rtl.json").unwrap().1;
+    let s = Schematic::layout(&nl, &nl.top).unwrap();
+    let i = s.nodes.iter().position(|n| n.title == "mix").unwrap();
+    assert_eq!(s.sink_label(i, 0), "[15:12]: a[3:0], [7]: b, [3:0]: a[7:4]");
+    assert_eq!(s.nodes[i].inputs[0].constant.as_deref(), Some("____1010_000____"));
+}
+
+#[test]
+fn loops_keep_clear_of_labels_and_each_other() {
+    use open_nexys_core::rtl::LANE;
+    for (file, nl) in designs() {
+        for module in nl.modules.keys() {
+            let s = Schematic::layout(&nl, module).unwrap();
+            let what = format!("{file} / {}", nl.name_of(module));
+            let ls = labels(&s);
+            // Vertical runs of loops: (x, y0, y1, wire).
+            let mut runs: Vec<(f32, f32, f32, usize)> = Vec::new();
+            for (k, w) in s.wires.iter().enumerate().filter(|(_, w)| w.feedback && !w.stub) {
+                for seg in s.feedback_path(w).windows(2) {
+                    let ((ax, ay), (bx, by)) = (seg[0], seg[1]);
+                    if (ax - bx).abs() < 0.1 && (ay - by).abs() > 0.1 {
+                        runs.push((ax, ay.min(by), ay.max(by), k));
+                    }
+                }
+            }
+            for &(x, y0, y1, k) in &runs {
+                for (t, r) in &ls {
+                    assert!(
+                        !(x > r.x0 && x < r.x1 && y0 < r.y1 && y1 > r.y0),
+                        "{what}: loop {:?} runs through label {t:?}",
+                        s.wires[k].label
+                    );
+                }
+            }
+            for (a, ra) in runs.iter().enumerate() {
+                for rb in &runs[a + 1..] {
+                    // Two runs of different nets side by side, overlapping in height.
+                    let same_net = s.wires[ra.3].from == s.wires[rb.3].from;
+                    if !same_net && ra.1 < rb.2 && rb.1 < ra.2 {
+                        assert!(
+                            (ra.0 - rb.0).abs() >= LANE - 0.5,
+                            "{what}: loops {:?} and {:?} run {:.1} apart",
+                            s.wires[ra.3].label,
+                            s.wires[rb.3].label,
+                            (ra.0 - rb.0).abs()
+                        );
+                    }
+                }
+            }
         }
     }
 }

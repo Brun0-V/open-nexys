@@ -458,6 +458,8 @@ let rtlPanel: vscode.WebviewPanel | undefined;
 /** The modules opened in the panel, top first: (module, how it was reached). */
 let rtlPath: { module: string; via: string }[] = [];
 let rtlDir = "";
+/** SVGs already drawn this session, by module: going back or reopening needs no Yosys run. */
+const rtlCache = new Map<string, { title: string; svg: string }>();
 
 /** Draw the design's RTL schematic (`open-nexys rtl`) in a panel; asks which module when there are several. */
 async function rtlSchematic(): Promise<void> {
@@ -509,6 +511,7 @@ async function rtlSchematic(): Promise<void> {
       pick = chosen.m;
     }
     rtlDir = dir;
+    rtlCache.clear(); // the sources may have changed since the last drawing
     rtlPath = pick ? [{ module: pick.id ?? pick.name, via: pick.name }] : [];
   } finally {
     busy = false;
@@ -519,6 +522,12 @@ async function rtlSchematic(): Promise<void> {
 /** Draw the last module of `rtlPath` in the panel. */
 async function drawRtl(): Promise<void> {
   const cur = rtlPath[rtlPath.length - 1];
+  const key = cur?.module ?? "";
+  const cached = rtlCache.get(key);
+  if (cached) {
+    showSvg(cached.title, cached.svg, rtlPath.map((p) => p.via));
+    return;
+  }
   const res = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Window, title: "Open Nexys: drawing the RTL schematic" },
     () => cli.run(["rtl", ...(cur ? ["--module", cur.module] : [])], rtlDir, () => undefined),
@@ -529,7 +538,9 @@ async function drawRtl(): Promise<void> {
     void vscode.window.showErrorMessage(`Open Nexys: ${result?.error ?? "could not draw the schematic"}`);
     return;
   }
-  showSvg(`RTL: ${result.module ?? "design"}`, fs.readFileSync(result.svg, "utf8"), rtlPath.map((p) => p.via));
+  const drawn = { title: `RTL: ${result.module ?? "design"}`, svg: fs.readFileSync(result.svg, "utf8") };
+  rtlCache.set(key, drawn);
+  showSvg(drawn.title, drawn.svg, rtlPath.map((p) => p.via));
 }
 
 function showSvg(title: string, svg: string, crumbs: string[]): void {
@@ -560,6 +571,7 @@ function showSvg(title: string, svg: string, crumbs: string[]): void {
 #bar{position:fixed;left:0;right:0;top:0;z-index:2;background:#fffe;border-bottom:1px solid #ccc;padding:4px 8px;display:flex;gap:10px;align-items:center;color:#333}
 #bar a{color:#0060c0}#q{width:180px}#n{color:#666}
 .hot rect{stroke:#e07000!important;stroke-width:2.5px}path.hot{stroke:#e07000!important;stroke-width:3px}
+path.stub{cursor:pointer;stroke-width:4px}
 g[data-module]{cursor:pointer}</style>
 </head><body><div id="bar">${crumbHtml}<input id="q" placeholder="find a cell, port or signal"><span id="n"></span>
 <span style="margin-left:auto;color:#888">scroll: zoom · drag: move · click: follow wires · double-click a submodule: open · Backspace: back</span></div>
@@ -572,11 +584,20 @@ const put=()=>v.style.transform='translate('+x+'px,'+y+'px) scale('+s+')';put();
 addEventListener('wheel',e=>{e.preventDefault();const k=Math.exp(-e.deltaY/600);x=e.clientX-(e.clientX-x)*k;y=e.clientY-(e.clientY-y)*k;s*=k;put();},{passive:false});
 v.addEventListener('mousedown',e=>{d=[e.clientX-x,e.clientY-y];moved=false;});addEventListener('mouseup',()=>d=null);
 addEventListener('mousemove',e=>{if(d){x=e.clientX-d[0];y=e.clientY-d[1];moved=true;put();}});
-const nodes=[...svg.querySelectorAll('g[data-node]')],paths=[...svg.querySelectorAll('path[data-from]')];
+const nodes=[...svg.querySelectorAll('g[data-node]')],paths=[...svg.querySelectorAll('path[data-net]')];
 const clear=()=>{nodes.forEach(n=>n.classList.remove('hot'));paths.forEach(p=>p.classList.remove('hot'));};
-v.addEventListener('click',e=>{if(moved)return;clear();const g=e.target.closest('g[data-node]');if(g){g.classList.add('hot');const i=g.dataset.node;
- paths.forEach(p=>{if(p.dataset.from===i||p.dataset.to===i)p.classList.add('hot')});}
- const p=e.target.closest('path[data-from]');if(p){paths.forEach(q=>{if(q.dataset.from===p.dataset.from)q.classList.add('hot')});}});
+const net=k=>paths.forEach(p=>{if(p.dataset.net===k)p.classList.add('hot')});
+const goto=el=>{const b=el.getBBox();s=Math.max(s,0.9);x=innerWidth/2-(b.x+b.width/2)*s;y=innerHeight/2-(b.y+b.height/2)*s;put();};
+let hop={};
+v.addEventListener('click',e=>{if(moved)return;clear();
+ const p=e.target.closest('path[data-net]');
+ if(p){net(p.dataset.net);
+  // A stub: jump to the next other end of the same net (each click the next one).
+  if(p.classList.contains('stub')){const ends=paths.filter(q=>q.classList.contains('stub')&&q.dataset.net===p.dataset.net&&q!==p);
+   if(ends.length){const k=p.dataset.net;hop[k]=((hop[k]??-1)+1)%ends.length;goto(ends[hop[k]]);}}
+  return;}
+ const g=e.target.closest('g[data-node]');if(g){g.classList.add('hot');const i=g.dataset.node;
+  paths.forEach(q=>{if(q.dataset.net.split('.')[0]===i||q.dataset.to===i)q.classList.add('hot')});}});
 v.addEventListener('dblclick',e=>{const g=e.target.closest('g[data-module]');if(g)vs.postMessage({open:g.dataset.module,via:g.dataset.via});});
 document.querySelectorAll('a[data-back]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();vs.postMessage({back:+a.dataset.back});}));
 addEventListener('keydown',e=>{if(e.key==='Backspace'&&document.activeElement!==q&&${crumbs.length}>1)vs.postMessage({back:${crumbs.length - 2}});});

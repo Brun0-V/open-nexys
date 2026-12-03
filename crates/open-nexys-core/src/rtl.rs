@@ -296,6 +296,14 @@ impl Netlist {
                             let d = c.port_directions.get(&pn).and_then(Value::as_str);
                             Port { dir: dir(d), bits: bits(&b), name: pn }
                         })
+                        // A RAM read without a clock (`assign q = mem[a]`) has constant clock,
+                        // enable and reset pins that mean nothing: leave them out.
+                        .filter(|p: &Port| {
+                            !(matches!(c.kind.as_str(), "$mem" | "$mem_v2")
+                                && p.name.starts_with("RD_")
+                                && !matches!(p.name.as_str(), "RD_ADDR" | "RD_DATA")
+                                && p.bits.iter().all(|b| matches!(b, Bit::Const(_))))
+                        })
                         .collect();
                     let src = c
                         .attributes
@@ -444,6 +452,9 @@ pub struct Wire {
     /// than six columns, long wires of nets that go to many places (they would cross the
     /// whole drawing), and wires between the bands of a wrapped design.
     pub stub: bool,
+    /// A loop's lanes: the run up from its source column, the run into its sink's column,
+    /// the run under the boxes. Nested: a wider loop runs further out and lower.
+    pub lanes: (usize, usize, usize),
 }
 
 #[derive(Debug, Clone)]
@@ -460,6 +471,9 @@ pub struct Schematic {
     /// The band of each column: a very long design is wrapped into bands stacked top to
     /// bottom (band 0 first), joined by stubs.
     pub bands: Vec<usize>,
+    /// Per column: where its loops' first lane runs on the right (going out), and on the
+    /// left (coming in); further lanes are [`LANE`] apart, outwards.
+    pub loop_x: Vec<(f32, f32)>,
 }
 
 /// (node, pin) of a schematic.
@@ -467,6 +481,8 @@ type PinRef = (usize, usize);
 
 /// Layout units (pixels at zoom 1).
 pub const PIN_SPACING: f32 = 18.0;
+/// Space between the parallel runs of loops.
+pub const LANE: f32 = 8.0;
 /// Space between the bands of a wrapped design.
 const BAND_GAP: f32 = 60.0;
 /// Width of a character of the 9-unit label font, generously (proportional fonts vary).
@@ -562,13 +578,29 @@ fn net_label(nets: &[NetName], bits: &[Bit]) -> String {
     best.map(|(_, l)| l).unwrap_or_default()
 }
 
-/// `1`, `0`, `4'b0011` (MSB first), `x`.
+/// `1`, `0`, `4'b0011` (MSB first), `x`; long ones short: `32'bx` (all the same, as Verilog
+/// extends it), `16'h00C8` (only 0 and 1, more than 8 bits).
 fn const_label(bits: &[char]) -> String {
-    if bits.len() == 1 {
+    let n = bits.len();
+    if n == 1 {
         return bits[0].to_string();
     }
+    if n > 4 && bits.iter().all(|&c| c == bits[0]) && bits[0] != '1' {
+        return format!("{n}'b{}", bits[0]);
+    }
+    if n > 8 && bits.iter().all(|&c| c == '0' || c == '1') {
+        let hex: String = bits
+            .chunks(4)
+            .rev()
+            .map(|d| {
+                let v = d.iter().enumerate().fold(0u32, |a, (i, &c)| a | ((c == '1') as u32) << i);
+                char::from_digit(v, 16).unwrap().to_ascii_uppercase()
+            })
+            .collect();
+        return format!("{n}'h{hex}");
+    }
     let s: String = bits.iter().rev().collect();
-    format!("{}'b{s}", bits.len())
+    format!("{n}'b{s}")
 }
 
 fn text_width(s: &str, px: f32) -> f32 {
@@ -870,15 +902,37 @@ impl Schematic {
                 ));
             }
             let width = bits.len();
-            for ((dn, dp), bs, at) in groups {
+            // A source whose bits land apart or out of order (`{a[3:0], .., a[7:4]}`) is
+            // drawn as one wire per run of bits that stay together, each with its own label.
+            let mut runs: Vec<(PinRef, Vec<Bit>, Vec<usize>)> = Vec::new();
+            for (d, bs, at) in groups {
+                // Where each bit sits in the driver's pin.
+                let src = out_pin_bits.get(&d);
+                let pos = |b: &Bit| src.and_then(|v| v.iter().position(|x| x == b));
+                let mut cur: (Vec<Bit>, Vec<usize>) = (Vec::new(), Vec::new());
+                for (b, k) in bs.into_iter().zip(at) {
+                    let together = match (cur.0.last(), cur.1.last()) {
+                        (Some(lb), Some(&lk)) => {
+                            lk + 1 == k && matches!((pos(lb), pos(&b)), (Some(x), Some(y)) if x + 1 == y)
+                        }
+                        _ => true,
+                    };
+                    if !together {
+                        runs.push((d, std::mem::take(&mut cur.0), std::mem::take(&mut cur.1)));
+                    }
+                    cur.0.push(b);
+                    cur.1.push(k);
+                }
+                runs.push((d, cur.0, cur.1));
+            }
+            for ((dn, dp), bs, at) in runs {
                 let sink_bits = if at.len() == width {
                     String::new()
                 } else if at.len() == 1 {
                     format!("[{}]", at[0])
-                } else if at.windows(2).all(|w| w[1] == w[0] + 1) {
-                    format!("[{}:{}]", at[at.len() - 1], at[0])
                 } else {
-                    format!("[{} bits]", at.len())
+                    // Runs are contiguous where they land.
+                    format!("[{}:{}]", at[at.len() - 1], at[0])
                 };
                 wires.push(Wire {
                     from: (dn, dp),
@@ -889,6 +943,7 @@ impl Schematic {
                     feedback: false,
                     via: Vec::new(),
                     stub: false,
+                    lanes: (0, 0, 0),
                 });
             }
         }
@@ -919,6 +974,7 @@ impl Schematic {
             height: 0.0,
             columns: Vec::new(),
             bands: Vec::new(),
+            loop_x: Vec::new(),
         };
         s.place();
         Ok(s)
@@ -1059,11 +1115,34 @@ impl Schematic {
                 pos[v] = k as f32;
             }
         }
+        // A column of nothing but module ports keeps them in declaration order (the order
+        // nodes were made in); the logic arranges itself around them.
+        let port_col: Vec<bool> = cols
+            .iter()
+            .map(|c| {
+                !c.is_empty()
+                    && c.iter().all(|&v| {
+                        v < n
+                            && matches!(
+                                self.nodes[v].kind,
+                                NodeKind::Input | NodeKind::Output | NodeKind::Inout
+                            )
+                    })
+            })
+            .collect();
+        for (l, c) in cols.iter_mut().enumerate() {
+            if port_col[l] {
+                c.sort_unstable();
+                for (k, &v) in c.iter().enumerate() {
+                    pos[v] = k as f32;
+                }
+            }
+        }
         let frac = |i: usize, dy: f32| if i < n { dy / item_h(i).max(1.0) - 0.5 } else { 0.0 };
         for sweep in 0..12 {
             let down = sweep % 2 == 0;
             let range: Vec<usize> = if down { (1..=last).collect() } else { (0..last).rev().collect() };
-            for l in range {
+            for l in range.into_iter().filter(|&l| !port_col[l]) {
                 let mut keyed: Vec<(f32, usize)> = cols[l]
                     .iter()
                     .map(|&v| {
@@ -1087,22 +1166,45 @@ impl Schematic {
         // Columns left to right, each as wide as its widest box; the gap after it fits the
         // longest name at its outputs plus the longest text at the next column's inputs.
         let (src_w, sink_w) = self.label_widths(&cols, n);
+        // Loop lanes, nested: narrower loops first (inner, higher).
+        let mut loops: Vec<usize> =
+            (0..self.wires.len()).filter(|&i| self.wires[i].feedback && !self.wires[i].stub).collect();
+        let span = |w: &Wire| layer[w.from.0].abs_diff(layer[w.to.0]);
+        loops.sort_by_key(|&i| (span(&self.wires[i]), i));
+        let mut outs = vec![0usize; cols.len()];
+        let mut ins = vec![0usize; cols.len()];
+        let mut unders = vec![0usize; cols.len()]; // by band
+        for &i in &loops {
+            let (a, b) = (layer[self.wires[i].from.0], layer[self.wires[i].to.0]);
+            let band = self.bands[a];
+            self.wires[i].lanes = (outs[a], ins[b], unders[band]);
+            outs[a] += 1;
+            ins[b] += 1;
+            unders[band] += 1;
+        }
+        let mut loop_x = Vec::with_capacity(cols.len());
         let mut col_x = Vec::with_capacity(cols.len());
         let mut col_w = Vec::with_capacity(cols.len());
         // The first column of each band leaves room for the text at its inputs.
-        let mut x = MARGIN + sink_w.first().copied().unwrap_or(0.0);
+        let lead = |l: usize| sink_w[l] + if ins[l] > 0 { 8.0 + ins[l] as f32 * LANE } else { 0.0 };
+        let mut x = MARGIN + if cols.is_empty() { 0.0 } else { lead(0) };
         let mut right_edge: f32 = 0.0;
         for (l, col) in cols.iter().enumerate() {
             let w = col.iter().filter(|&&v| v < n).map(|&v| self.nodes[v].w).fold(0.0, f32::max).max(20.0);
             if l > 0 && self.bands[l] != self.bands[l - 1] {
-                x = MARGIN + sink_w[l]; // a new band starts at the left again
+                x = MARGIN + lead(l); // a new band starts at the left again
             }
             col_x.push(x);
-            // The names at the outputs of a band's last column stick out to the right.
-            right_edge = right_edge.max(x + w + src_w[l]);
+            // The names at the outputs of a band's last column stick out to the right, and
+            // its loops turn beyond them.
+            let out_lanes = outs[l] as f32 * LANE;
+            right_edge = right_edge.max(x + w + src_w[l] + 8.0 + out_lanes);
             col_w.push(w);
             let next = sink_w.get(l + 1).copied().unwrap_or(0.0);
-            x += w + COL_GAP.max(src_w[l] + next + 50.0);
+            let in_next = ins.get(l + 1).copied().unwrap_or(0) as f32 * LANE;
+            // Loops run between the names on each side of the gap.
+            loop_x.push((x + w + src_w[l] + 8.0, x - sink_w[l] - 8.0));
+            x += w + COL_GAP.max(src_w[l] + next + 50.0 + out_lanes + in_next);
         }
 
         // Heights: each column packed as close as possible to where its neighbours' pins
@@ -1147,7 +1249,7 @@ impl Schematic {
         // Bands top to bottom, each starting below the one before; the first at the margin.
         let nbands = self.bands.iter().max().map_or(1, |b| b + 1);
         let mut bottom = MARGIN - BAND_GAP;
-        for b in 0..nbands {
+        for (b, &under) in unders.iter().enumerate().take(nbands) {
             let in_band: Vec<usize> = (0..items).filter(|&v| self.bands[item_layer[v]] == b).collect();
             let top = in_band.iter().map(|&v| iy[v]).fold(f32::INFINITY, f32::min);
             if !top.is_finite() {
@@ -1160,7 +1262,7 @@ impl Schematic {
                 low = low.max(iy[v] + item_h(v));
             }
             // Room for the loops under the band.
-            bottom = low + if nbands > 1 { 14.0 + 6.0 * 12.0 } else { 0.0 };
+            bottom = low + if nbands > 1 { 14.0 + 6.0 * under as f32 } else { 0.0 };
         }
 
         let mut ix = vec![0f32; items];
@@ -1197,7 +1299,10 @@ impl Schematic {
         self.width = right_edge + MARGIN;
         let any_loop = self.wires.iter().any(|w| w.feedback && !w.stub);
         // Feedback wires loop under the design.
-        self.height = height + MARGIN + if any_loop { 14.0 + 6.0 * 12.0 } else { 0.0 };
+        self.loop_x = loop_x;
+        self.height = height
+            + MARGIN
+            + if any_loop { 14.0 + 6.0 * unders.iter().max().copied().unwrap_or(0) as f32 } else { 0.0 };
     }
 
     /// Per column: the widest output-pin name and the widest input-pin text (constant, stub
@@ -1284,14 +1389,17 @@ impl Schematic {
         for w in &mut self.wires {
             let span = layer[w.from.0].abs_diff(layer[w.to.0]);
             let other_band = self.bands[layer[w.from.0]] != self.bands[layer[w.to.0]];
-            if span <= 1 && !other_band {
+            // Part of a pin: named at the pin (see `sink_label`), so it needs a name.
+            let partial = !w.sink_bits.is_empty();
+            if span <= 1 && !other_band && !partial {
                 continue;
             }
             let clock = self.nodes[w.to.0].inputs[w.to.1].name.eq_ignore_ascii_case("clk");
             // Register loops are what an RTL view is for: they stay drawn (under the boxes)
             // unless the net is a clock or goes to many places.
-            w.stub = other_band || clock || fanout[&w.from] >= 4 || (span > 6 && !w.feedback);
-            if w.stub && w.label.is_empty() {
+            w.stub = (span > 1 || other_band)
+                && (other_band || clock || fanout[&w.from] >= 4 || (span > 6 && !w.feedback));
+            if (w.stub || partial) && w.label.is_empty() {
                 let d = &self.nodes[w.from.0];
                 let pin = &d.outputs[w.from.1].name;
                 w.label = match d.kind {
@@ -1308,7 +1416,7 @@ impl Schematic {
         tagged.dedup();
         for i in tagged {
             if let Some(k) = ids.get(&i) {
-                let tag = format!("shown as {}#{k} on wire stubs", self.nodes[i].title);
+                let tag = format!("named {}#{k} where its wires arrive", self.nodes[i].title);
                 self.nodes[i].detail.insert(1, tag);
             }
         }
@@ -1366,9 +1474,15 @@ impl Schematic {
     pub fn source_label(&self, node: usize, pin: usize) -> String {
         let nd = &self.nodes[node];
         let p = &nd.outputs[pin];
-        // An input port's box already shows its name and width.
+        // An input port's box already shows its name and width; but a stub leaving it says
+        // where its signal reappears (and how often), or it would look unconnected.
         if matches!(nd.kind, NodeKind::Input | NodeKind::Inout) && (p.net.is_empty() || p.net == nd.title) {
-            return String::new();
+            let stubs = self.wires.iter().filter(|w| w.from == (node, pin) && w.stub).count();
+            return match stubs {
+                0 => String::new(),
+                1 => nd.title.clone(),
+                k => format!("{} ×{k}", nd.title),
+            };
         }
         let name = if p.net.is_empty() {
             self.wires
@@ -1426,8 +1540,8 @@ impl Schematic {
     }
 
     /// The polyline of a feedback wire: out to the right, down below both nodes, back left,
-    /// up into the input. `k` spreads several loops apart.
-    pub fn feedback_path(&self, w: &Wire, k: usize) -> Vec<(f32, f32)> {
+    /// up into the input, in its own lanes ([`Wire::lanes`]).
+    pub fn feedback_path(&self, w: &Wire) -> Vec<(f32, f32)> {
         let ((x0, y0), (x1, y1)) = self.wire_ends(w);
         // Turn outside the whole column of each end: a wider box may share it.
         let col = |layer: usize| {
@@ -1438,8 +1552,12 @@ impl Schematic {
         };
         let right = col(self.nodes[w.from.0].layer).1.max(x0);
         let left = col(self.nodes[w.to.0].layer).0.min(x1);
-        let out = right + 14.0 + 4.0 * (k % 6) as f32;
-        let inn = left - 14.0 - 4.0 * (k % 6) as f32;
+        let (lo_out, lo_in, lo_under) = w.lanes;
+        let lane_x = |l: usize| self.loop_x.get(l).copied();
+        let out = lane_x(self.nodes[w.from.0].layer).map_or(right + 14.0, |(o, _)| o.max(right + 8.0))
+            + LANE * lo_out as f32;
+        let inn = lane_x(self.nodes[w.to.0].layer).map_or(left - 14.0, |(_, i)| i.min(left - 8.0))
+            - LANE * lo_in as f32;
         // The return run goes under every box between the two ends.
         let (lo, hi) = (out.min(inn), out.max(inn));
         let lowest = self
@@ -1449,7 +1567,7 @@ impl Schematic {
             .filter(|n| self.bands.get(n.layer) == self.bands.get(self.nodes[w.from.0].layer))
             .map(|n| n.y + n.h)
             .fold(y0.max(y1), f32::max);
-        let below = lowest + 14.0 + 6.0 * (k % 12) as f32;
+        let below = lowest + 14.0 + 6.0 * lo_under as f32;
         vec![(x0, y0), (out, y0), (out, below), (inn, below), (inn, y1), (x1, y1)]
     }
 
@@ -1466,10 +1584,10 @@ impl Schematic {
         let _ = writeln!(o, "<rect width=\"100%\" height=\"100%\" fill=\"#fafafa\"/>");
         let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         const WIRE: &str = "#4a6fa5";
-        for (k, w) in self.wires.iter().enumerate().filter(|(_, w)| !w.stub) {
+        for w in self.wires.iter().filter(|w| !w.stub) {
             let sw = if w.width > 1 { 2.2 } else { 1.0 };
             let ((x0, _), (x1, _)) = self.wire_ends(w);
-            let pts = if w.feedback || x1 <= x0 { self.feedback_path(w, k) } else { self.wire_points(w) };
+            let pts = if w.feedback || x1 <= x0 { self.feedback_path(w) } else { self.wire_points(w) };
             let mut d = format!("M{:.1},{:.1}", pts[0].0, pts[0].1);
             if w.feedback || x1 <= x0 {
                 for q in &pts[1..] {
@@ -1485,8 +1603,9 @@ impl Schematic {
             let title = if w.label.is_empty() { format!("{} bits", w.width) } else { w.label.clone() };
             let _ = writeln!(
                 o,
-                "<path d=\"{d}\" fill=\"none\" stroke=\"{WIRE}\" stroke-width=\"{sw}\" data-from=\"{}\" data-to=\"{}\"><title>{}</title></path>",
+                "<path d=\"{d}\" fill=\"none\" stroke=\"{WIRE}\" stroke-width=\"{sw}\" data-net=\"{}.{}\" data-to=\"{}\"><title>{}</title></path>",
                 w.from.0,
+                w.from.1,
                 w.to.0,
                 esc(&title)
             );
@@ -1531,8 +1650,15 @@ impl Schematic {
                 }
                 // Right to left from the pin: the constant, then wire names / stubs.
                 let mut right = x - 4.0;
-                if self.wires.iter().any(|w| w.to == (i, pi) && w.stub) {
-                    let _ = writeln!(o, "<path d=\"M{x:.1},{y:.1} h-14\" stroke=\"{WIRE}\" fill=\"none\"/>");
+                if let Some(w) = self.wires.iter().find(|w| w.to == (i, pi) && w.stub) {
+                    // A stub: clicking it jumps to the other ends of its net (`data-net`).
+                    let _ = writeln!(
+                        o,
+                        "<path class=\"stub\" d=\"M{x:.1},{y:.1} h-14\" stroke=\"{WIRE}\" fill=\"none\" data-net=\"{}.{}\" data-to=\"{i}\"><title>{} (click: go to the other end)</title></path>",
+                        w.from.0,
+                        w.from.1,
+                        esc(&w.label)
+                    );
                     right = x - 17.0;
                 }
                 if let Some(c) = &p.constant {
@@ -1555,9 +1681,12 @@ impl Schematic {
                         esc(&p.name)
                     );
                 }
-                let stubbed = self.wires.iter().any(|w| w.from == (i, pi) && w.stub);
-                if stubbed {
-                    let _ = writeln!(o, "<path d=\"M{x:.1},{y:.1} h14\" stroke=\"{WIRE}\" fill=\"none\"/>");
+                if let Some(w) = self.wires.iter().find(|w| w.from == (i, pi) && w.stub) {
+                    let _ = writeln!(
+                        o,
+                        "<path class=\"stub\" d=\"M{x:.1},{y:.1} h14\" stroke=\"{WIRE}\" fill=\"none\" data-net=\"{i}.{pi}\" data-src=\"1\"><title>{} (click: go to where it arrives)</title></path>",
+                        esc(&w.label)
+                    );
                 }
                 let label = self.source_label(i, pi);
                 if !label.is_empty() {
@@ -1580,6 +1709,18 @@ impl Schematic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_constants_are_short() {
+        let c = |s: &str| const_label(&s.chars().rev().collect::<Vec<_>>());
+        assert_eq!(c("10"), "2'b10");
+        assert_eq!(c("xxxxxxxxx"), "9'bx");
+        assert_eq!(c("000000000"), "9'b0");
+        assert_eq!(c("11111111"), "8'b11111111");
+        assert_eq!(c("0000000011001000"), "16'h00C8");
+        assert_eq!(c("101010101"), "9'h155");
+        assert_eq!(c("1x0"), "3'b1x0");
+    }
 
     /// `top`: a counter instance and `led = sw(0) ? c : c xor sw`; the counter: a register
     /// fed back through an adder and an enable mux. Trimmed from `yosys prep` output.
@@ -1620,9 +1761,9 @@ mod tests {
 
     /// No forward wire runs over a box other than its own two ends (sampled on its curves).
     fn wires_avoid_boxes(s: &Schematic) {
-        for (k, w) in s.wires.iter().enumerate().filter(|(_, w)| w.feedback && !w.stub) {
+        for w in s.wires.iter().filter(|w| w.feedback && !w.stub) {
             // Loops: straight runs, sampled along each one.
-            for seg in s.feedback_path(w, k).windows(2) {
+            for seg in s.feedback_path(w).windows(2) {
                 let ((ax, ay), (bx, by)) = (seg[0], seg[1]);
                 for j in 1..20 {
                     let t = j as f32 / 20.0;

@@ -227,7 +227,7 @@ impl OpenBackend {
         })?;
         let work = project.work_dir().join("rtl");
         fs::create_dir_all(&work).map_err(|e| BuildError::io(format!("creating {}", work.display()), e))?;
-        let stage = "RTL netlist (GHDL + Yosys)";
+        let stage = "RTL netlist (Yosys)";
         events(BuildEvent::StageStarted { name: stage, index: 0, total: 1 });
         let DesignInput { mut script, ghdl_module, copies, mut errors, .. } =
             self.read_design(&yosys, project, top, &work, stage, events)?;

@@ -32,6 +32,8 @@ pub struct RtlView {
     fresh: bool,
     /// A net clicked on (its source pin): stays highlighted.
     selected_net: Option<(usize, usize)>,
+    /// Clicks on a source's stub so far, per net: each click goes to the next place it arrives.
+    stub_hops: HashMap<(usize, usize), usize>,
     /// Search results this frame.
     matches: Vec<usize>,
     /// Yosys warnings from reading the design (undriven signals and the like).
@@ -145,6 +147,7 @@ impl RtlView {
             focus: None,
             fresh: true,
             selected_net: None,
+            stub_hops: HashMap::new(),
             matches: Vec::new(),
             yosys_warnings: yosys_warnings(&path.with_file_name("yosys.log")),
             error: None,
@@ -190,6 +193,7 @@ impl RtlView {
         self.fresh = true;
         self.selected = None;
         self.selected_net = None;
+        self.stub_hops.clear();
         self.hovered_node = None;
         self.hovered_wire = None;
         self.search.clear();
@@ -464,7 +468,7 @@ impl RtlView {
                 continue;
             }
             let pts: Vec<Pos2> = if w.feedback || x1 <= x0 {
-                let pts: Vec<Pos2> = s.feedback_path(w, wi).into_iter().map(|(x, y)| at(x, y)).collect();
+                let pts: Vec<Pos2> = s.feedback_path(w).into_iter().map(|(x, y)| at(x, y)).collect();
                 painter.add(egui::Shape::line(pts.clone(), stroke));
                 pts
             } else {
@@ -614,16 +618,19 @@ impl RtlView {
             );
             let ms = (mw / s.width).min(mh / s.height);
             let mo = mini.center() - egui::vec2(s.width, s.height) * ms / 2.0;
-            painter.rect_filled(mini.expand(4.0), 4.0, pal.bg.gamma_multiply(0.92));
-            painter.rect_stroke(mini.expand(4.0), 4.0, Stroke::new(1.0_f32, pal.cell_edge));
+            // Faint until the pointer is over it, so the drawing shows through.
+            let near = pointer.is_some_and(|p| mini.expand(24.0).contains(p));
+            let a = if near { 1.0 } else { 0.35 };
+            painter.rect_filled(mini.expand(4.0), 4.0, pal.bg.gamma_multiply(if near { 0.92 } else { 0.25 }));
+            painter.rect_stroke(mini.expand(4.0), 4.0, Stroke::new(1.0_f32, pal.cell_edge.gamma_multiply(a)));
             for n in &s.nodes {
                 let r = Rect::from_min_size(mo + egui::vec2(n.x, n.y) * ms, egui::vec2(n.w, n.h) * ms);
-                painter.rect_filled(r, 0.0, pal.cell_edge);
+                painter.rect_filled(r, 0.0, pal.cell_edge.gamma_multiply(a));
             }
             let view =
                 Rect::from_min_max(mo + (area.min - origin) / k * ms, mo + (area.max - origin) / k * ms)
                     .intersect(mini.expand(4.0));
-            painter.rect_stroke(view, 0.0, Stroke::new(1.5_f32, pal.hot));
+            painter.rect_stroke(view, 0.0, Stroke::new(1.5_f32, pal.hot.gamma_multiply(a.max(0.6))));
             if let Some(p) = pointer.filter(|p| mini.expand(4.0).contains(*p)) {
                 minimap_hit = true;
                 if resp.clicked() || resp.dragged() {
@@ -645,7 +652,17 @@ impl RtlView {
                 self.selected_net = Some(w.from);
                 // A stub's name is far from the other end: jump there.
                 if w.stub {
-                    let target = if sink { w.from.0 } else { w.to.0 };
+                    let target = if sink {
+                        w.from.0
+                    } else {
+                        // A net that arrives in several places: each click the next one.
+                        let ends: Vec<usize> =
+                            s.wires.iter().filter(|o| o.from == w.from && o.stub).map(|o| o.to.0).collect();
+                        let hop = self.stub_hops.entry(w.from).or_insert(0);
+                        let t = ends.get(*hop % ends.len().max(1)).copied().unwrap_or(w.to.0);
+                        *hop += 1;
+                        t
+                    };
                     self.selected = Some(target);
                     self.focus = Some(target);
                 }
@@ -686,10 +703,13 @@ impl RtlView {
                     t.push_str(&format!("\n(the signal goes to {fanout} places)"));
                 }
                 if w.stub {
-                    t.push_str(if sink {
-                        "\nClick to go to where it comes from"
+                    let ends = s.wires.iter().filter(|o| o.from == w.from && o.stub).count();
+                    t.push_str(&if sink {
+                        "\nClick to go to where it comes from".to_string()
+                    } else if ends > 1 {
+                        format!("\nClick to go to where it arrives (each click the next of {ends})")
                     } else {
-                        "\nClick to go to where it goes"
+                        "\nClick to go to where it arrives".to_string()
                     });
                 }
                 t
