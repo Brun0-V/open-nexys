@@ -24,7 +24,10 @@ use prjcombine_virtex2::bitstream::Bitstream;
 use prjcombine_virtex2::expanded::ExpandedDevice;
 
 use super::sim::Reader;
+
+mod turbo;
 use crate::graph::{NodeId, RoutingGraph};
+pub use turbo::{Turbo, TurboStats};
 
 /// Reference to a node value, optionally inverted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -908,6 +911,11 @@ pub struct Session {
     ff_dirty: Vec<u32>,
     ff_queued: Vec<bool>,
     all_ffs: bool,
+    /// Per flip-flop: how often it changed (counted only when not empty, for [`Turbo`]).
+    toggles: Vec<u32>,
+    /// Per node: set `watch_hit` when it changes (checked only when not empty, for [`Turbo`]).
+    watch: Vec<bool>,
+    watch_hit: bool,
     /// Input pad values, in the order of [`Circuit::inputs`].
     pub ins: Vec<bool>,
     /// Output pad values before the last clock edge, in the order of [`Circuit::outputs`].
@@ -940,6 +948,18 @@ impl Session {
             if !std::mem::replace(&mut self.ff_queued[f as usize], true) {
                 self.ff_dirty.push(f);
             }
+        }
+    }
+
+    /// Set flip-flop `j` (an index into the circuit's flip-flops, node `f`) and clock it at
+    /// the next edge: a forced value need not be what its inputs make it.
+    fn force_ff(&mut self, j: u32, f: u32, val: bool) {
+        if self.st.v[f as usize] != val {
+            self.st.v[f as usize] = val;
+            self.schedule_readers(f);
+        }
+        if !std::mem::replace(&mut self.ff_queued[j as usize], true) {
+            self.ff_dirty.push(j);
         }
     }
 }
@@ -1271,6 +1291,9 @@ impl Circuit {
             ff_dirty: Vec::new(),
             ff_queued: vec![false; self.ffs.len()],
             all_ffs: true,
+            toggles: Vec::new(),
+            watch: Vec::new(),
+            watch_hit: false,
             sched,
             ins: vec![false; self.inputs.len()],
             outs: vec![Out3::Zero; self.outputs.len()],
@@ -1282,6 +1305,12 @@ impl Circuit {
     /// just before the edge), then clock every flip-flop and memory.
     pub fn step(&self, s: &mut Session) {
         self.eval(s);
+        self.edge(s);
+    }
+
+    /// The clock edge alone, after [`Circuit::eval`] (whose outputs are then the values
+    /// before it).
+    pub fn step_edge(&self, s: &mut Session) {
         self.edge(s);
     }
 
@@ -1308,6 +1337,9 @@ impl Circuit {
             if s.st.v[f as usize] != val {
                 s.st.v[f as usize] = val;
                 s.schedule_readers(f);
+                if let Some(t) = s.toggles.get_mut(j as usize) {
+                    *t += 1;
+                }
             }
         }
         dirty.clear();
@@ -1450,6 +1482,9 @@ impl Circuit {
                     if s.st.v[n as usize] != val {
                         s.st.v[n as usize] = val;
                         s.schedule_readers(n);
+                        if s.watch.get(n as usize) == Some(&true) {
+                            s.watch_hit = true;
+                        }
                     }
                 }
                 bucket.clear();

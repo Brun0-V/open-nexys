@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.4: board emulator in real time
+
+Released together with `open-nexys` 0.7.4. The extension itself is unchanged.
+
+- The board emulator keeps up with the real board's 50 MHz clock on typical designs
+  (counters, blinking LEDs, a multiplexed display, PWM): 2× to 4× real time measured on a
+  slow 2-core PC. It notices the stretches where only a counter's low bits change, records
+  how each one ends the first time, and skips it the next time. The result is the same,
+  cycle for cycle, as running every cycle.
+- Designs with multipliers, shift registers (SRL16) or RAM still run every cycle, so they
+  remain far slower than real time.
+
 ## 0.7.3: board emulator, AGPL-3.0
 
 Released together with `open-nexys` 0.7.3. The extension itself is unchanged.

@@ -17,7 +17,7 @@
 
 use std::path::Path;
 
-use open_nexys_fabric::pnr::gatesim::{pad_bel, Circuit, Out3, Session};
+use open_nexys_fabric::pnr::gatesim::{pad_bel, Circuit, Out3, Session, Turbo, TurboStats};
 use open_nexys_fabric::{bit_payload, device_for_part, graph::RoutingGraph, Fabric};
 
 /// The board's oscillator on B8.
@@ -108,6 +108,8 @@ pub struct Emulator {
     pub board: Board,
     circuit: Circuit,
     session: Session,
+    /// Skips the stretches where only fast counter bits change (`None`: every cycle is run).
+    turbo: Option<Turbo>,
     cycle: u64,
     digits: [Option<Digit>; 4],
     /// Package pins the design reads that are not switches or buttons (they read 0).
@@ -182,7 +184,8 @@ impl Emulator {
             .map(|i| inputs[i].0.clone())
             .collect();
         let session = circuit.session();
-        Ok(Emulator { board, circuit, session, cycle: 0, digits: [None; 4], unmodeled })
+        let turbo = Some(Turbo::new(&circuit));
+        Ok(Emulator { board, circuit, session, turbo, cycle: 0, digits: [None; 4], unmodeled })
     }
 
     /// Cycles run since loading or the last [`Emulator::reset`].
@@ -207,29 +210,62 @@ impl Emulator {
         self.digits = [None; 4];
     }
 
+    /// Skip repeated stretches of cycles (on by default; the results are the same either
+    /// way). `window`: cycles watched before choosing what to skip (`None`: the default).
+    pub fn set_turbo(&mut self, on: bool, window: Option<u64>) {
+        self.turbo = on.then(|| match window {
+            Some(w) => Turbo::with_window(&self.circuit, w),
+            None => Turbo::new(&self.circuit),
+        });
+    }
+
+    /// How much skipping helps this design (`None`: turned off).
+    pub fn turbo_stats(&self) -> Option<TurboStats> {
+        self.turbo.as_ref().map(|t| t.stats())
+    }
+
     /// Run `cycles` clock cycles with the controls held at `inputs`.
     pub fn run(&mut self, cycles: u64, inputs: Inputs) -> Frame {
+        self.run_inner(cycles, inputs, false)
+    }
+
+    /// Like [`Emulator::run`], but a skipped stretch may run past `cycles` (by up to about
+    /// a million cycles, 20 ms): for live display, where the frame says how long it ran.
+    pub fn run_about(&mut self, cycles: u64, inputs: Inputs) -> Frame {
+        self.run_inner(cycles, inputs, true)
+    }
+
+    fn run_inner(&mut self, cycles: u64, inputs: Inputs, overshoot: bool) -> Frame {
         for (i, v) in self.session.ins[..BOARD_INPUTS].iter_mut().enumerate() {
             *v = if i < 8 { inputs.switches >> i & 1 == 1 } else { inputs.buttons >> (i - 8) & 1 == 1 };
         }
         let mut led_on = [0u64; 8];
         let mut an_on = [0u64; 4];
         let mut seg_on = [[0u64; 8]; 4];
-        for _ in 0..cycles {
-            self.circuit.step(&mut self.session);
-            let o = &self.session.outs;
-            for (i, n) in led_on.iter_mut().enumerate() {
-                *n += (o[LEDS + i] == Out3::One) as u64;
+        let mut add = |o: &[Out3], n: u64| {
+            for (i, c) in led_on.iter_mut().enumerate() {
+                *c += n * (o[LEDS + i] == Out3::One) as u64;
             }
             for d in 0..4 {
                 if o[ANODES + d] == Out3::Zero {
-                    an_on[d] += 1;
+                    an_on[d] += n;
                     for s in 0..8 {
-                        seg_on[d][s] += (o[SEGS + s] == Out3::Zero) as u64;
+                        seg_on[d][s] += n * (o[SEGS + s] == Out3::Zero) as u64;
                     }
                 }
             }
-        }
+        };
+        let cycles = match &mut self.turbo {
+            Some(t) => t.run(&self.circuit, &mut self.session, cycles, overshoot, &mut add),
+            None => {
+                for _ in 0..cycles {
+                    self.circuit.eval(&mut self.session);
+                    add(&self.session.outs, 1);
+                    self.circuit.step_edge(&mut self.session);
+                }
+                cycles
+            }
+        };
         self.cycle += cycles;
         let frac = |n: u64, of: u64| if of == 0 { 0.0 } else { n as f32 / of as f32 };
         for d in 0..4 {

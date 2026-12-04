@@ -599,7 +599,9 @@ fn worker(bit: &Path, shared: &Mutex<Shared>, ctx: &egui::Context) {
         }
         let cycles = if real_time { chunk.min(CLOCK_HZ / 30) } else { chunk };
         let t = Instant::now();
-        let frame = emu.run(cycles, inputs);
+        // (A skipped stretch may run a little past the chunk: pace by what ran.)
+        let frame = emu.run_about(cycles, inputs);
+        let cycles = frame.cycles;
         let busy = t.elapsed().as_secs_f64().max(1e-6);
         // About 1/30 s of work per frame, whatever this computer's speed.
         chunk = ((cycles as f64 / busy / 30.0) as u64).clamp(1_000, 20_000_000);

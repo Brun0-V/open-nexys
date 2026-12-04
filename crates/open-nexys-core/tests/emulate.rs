@@ -69,6 +69,61 @@ fn multiplexed_display_buttons_and_persistence() {
     assert_eq!(shown(&emu.run(10, Inputs::default())), "___4");
 }
 
+/// Skipping stretches must not change a single frame: the same runs with it on (choosing
+/// what to skip after a short profile) and off, inputs changing between runs.
+#[test]
+fn skipping_gives_the_same_frames() {
+    for name in ["compare", "sevenseg", "blinky"] {
+        let bit = build(name);
+        let mut fast = Emulator::from_bytes(&bit).unwrap();
+        fast.set_turbo(true, Some(4096));
+        let mut slow = Emulator::from_bytes(&bit).unwrap();
+        slow.set_turbo(false, None);
+        let steps: [(u64, u8, u8); 8] = [
+            (1000, 0, 0),
+            (70_000, 0, 0),
+            (90_000, 0x40, 0),
+            (150_000, 0xa5, 1),
+            (200_000, 0xa5, 0),
+            (37, 0x81, 0),
+            (300_000, 0x81, 0),
+            (250_000, 0x81, 0),
+        ];
+        for (i, &(n, switches, buttons)) in steps.iter().enumerate() {
+            let inputs = Inputs { switches, buttons };
+            let (a, b) = (fast.run(n, inputs), slow.run(n, inputs));
+            assert_eq!(a, b, "{name}, run {i}");
+            if i == 4 {
+                fast.reset();
+                slow.reset();
+            }
+        }
+        let t = fast.turbo_stats().unwrap();
+        eprintln!("{name}: {t:?}");
+        assert!(t.skipped > t.stepped, "{name}: skipping never pays ({t:?})");
+    }
+}
+
+/// Real time: a second of the board in well under a second here (release builds).
+#[test]
+#[ignore = "speed measurement"]
+fn real_time() {
+    for name in ["blinky", "sevenseg", "compare", "arith"] {
+        let mut emu = Emulator::from_bytes(&build(name)).unwrap();
+        let t = std::time::Instant::now();
+        let mut cycles = 0;
+        while cycles < 50_000_000 {
+            cycles += emu.run_about(50_000_000 / 30, Inputs { switches: 0x5a, buttons: 0 }).cycles;
+        }
+        let wall = t.elapsed().as_secs_f64();
+        eprintln!(
+            "{name}: 1 s of the board in {wall:.2} s ({:.1}x real time), {:?}",
+            1.0 / wall,
+            emu.turbo_stats()
+        );
+    }
+}
+
 #[test]
 #[ignore = "speed measurement"]
 fn speed() {
