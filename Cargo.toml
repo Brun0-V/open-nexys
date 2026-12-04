@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/open-nexys-core", "crates/open-nexys-cli", "crates/open-nexys-gui", "crates/open-nexys-fabric"]
+members = ["crates/open-nexys-core", "crates/open-nexys-cli", "crates/open-nexys-gui", "crates/open-nexys-fabric", "crates/open-nexys-wordsim"]
 
 [workspace.package]
-version = "0.7.4"
+version = "0.7.5"
 edition = "2021"
 license = "AGPL-3.0-only"
 repository = "https://github.com/Brun0-V/open-nexys"
@@ -19,6 +19,7 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 thiserror = "1"
 open-nexys-fabric = { path = "crates/open-nexys-fabric" }
+open-nexys-wordsim = { path = "crates/open-nexys-wordsim" }
 # Project Combine (device + bitstream database). Pinned: the embedded database must match.
 prjcombine-virtex2 = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }
 prjcombine-interconnect = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }

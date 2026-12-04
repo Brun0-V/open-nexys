@@ -21,6 +21,7 @@ serde_json = "1"
 # Reading waveforms (.ghw/.vcd/.fst) for the built-in viewer; the library behind Surfer.
 wellen = "0.25"
 open-nexys-fabric.workspace = true
+open-nexys-wordsim.workspace = true
 
 [target.'cfg(windows)'.dependencies.windows-sys]
 # Binding WinUSB to the board (windriver.rs). Same version range as nusb's.

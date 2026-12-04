@@ -163,8 +163,11 @@ struct ProgramArgs {
 
 #[derive(Args)]
 struct EmulateArgs {
-    /// Bitstream (default: the project's build output)
+    /// Bitstream (default: the project's sources, compiled; else its build output)
     bitfile: Option<PathBuf>,
+    /// Run the project's bitstream gate by gate, not its sources
+    #[arg(long)]
+    bitstream: bool,
     /// Simulated time to run, e.g. 20ms, 1s, 500us
     #[arg(short, long, default_value = "100ms", value_parser = parse_duration)]
     time: f64,
@@ -1042,13 +1045,45 @@ fn project_bitfile(project: &Option<PathBuf>) -> Result<PathBuf, String> {
     }
 }
 
+/// The project's sources, compiled for the emulator (`Err`: why not).
+fn source_emulator(project: &Option<PathBuf>) -> Result<open_nexys_core::emulate::Emulator, String> {
+    let input = InputArgs {
+        project: project.clone(),
+        sources: Vec::new(),
+        ucf: None,
+        top: None,
+        board: None,
+        speed: None,
+        allow_unmatched_constraints: false,
+    };
+    let project = load_project(&input)?;
+    let top = project.analyze().top.ok_or("no top entity found")?;
+    open_nexys_core::emulate::from_project(
+        &project,
+        &ToolPaths::default(),
+        &top,
+        &CancelToken::new(),
+        &mut |_| {},
+    )
+}
+
 fn cmd_emulate(args: EmulateArgs) -> Result<ExitCode, String> {
     use open_nexys_core::emulate::{digit_char, Emulator, Inputs, CLOCK_HZ};
-    let bit = match args.bitfile {
-        Some(b) => b,
-        None => project_bitfile(&args.project)?,
+    let (mut emu, bit) = match args.bitfile {
+        Some(b) => (Emulator::load(&b)?, Some(b)),
+        None => match (args.bitstream, source_emulator(&args.project)) {
+            (false, Ok(e)) => (e, None),
+            (gates, why) => {
+                let bit = project_bitfile(&args.project)?;
+                if let (false, Err(why)) = (gates, why) {
+                    if !json_mode() {
+                        eprintln!("note: running the bitstream gate by gate: the sources could not be compiled ({why})");
+                    }
+                }
+                (Emulator::load(&bit)?, Some(bit))
+            }
+        },
     };
-    let mut emu = Emulator::load(&bit)?;
     let buttons = args.btn.iter().fold(0u8, |a, &b| a | 1 << b);
     let cycles = (args.time * CLOCK_HZ as f64).round().max(1.0) as u64;
     let started = std::time::Instant::now();
@@ -1061,14 +1096,15 @@ fn cmd_emulate(args: EmulateArgs) -> Result<ExitCode, String> {
     let display: String = f.digits.iter().rev().map(|d| d.as_ref().map(digit_char).unwrap_or(' ')).collect();
     if json_mode() {
         emit(serde_json::json!({
-            "event": "emulate", "bitfile": bit, "board": emu.board.name, "seconds": emu.seconds(),
+            "event": "emulate", "bitfile": bit, "engine": emu.engine(), "board": emu.board.name, "seconds": emu.seconds(),
             "leds": f.leds, "display": display, "unmodeled_pins": emu.unmodeled,
         }));
         return Ok(ExitCode::SUCCESS);
     }
     println!(
-        "{}: {:.6} s simulated in {secs:.1} s ({:.2} M cycles/s)",
+        "{} ({}): {:.6} s simulated in {secs:.1} s ({:.2} M cycles/s)",
         emu.board.name,
+        if bit.is_some() { "bitstream" } else { "sources" },
         emu.seconds(),
         cycles as f64 / secs / 1e6
     );

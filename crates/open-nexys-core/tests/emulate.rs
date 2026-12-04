@@ -135,3 +135,73 @@ fn speed() {
         eprintln!("{name}: {:?} nodes/ffs, {:.2} M cycles/s", emu.stats(), 2.0 / t.elapsed().as_secs_f64());
     }
 }
+
+/// The netlist engine: Yosys's word-level netlist of the same sources (committed: CI has
+/// no Yosys), its ports on the UCF's pins.
+fn from_netlist(name: &str) -> Emulator {
+    let dir = env!("CARGO_MANIFEST_DIR");
+    let json = std::fs::read_to_string(format!("{dir}/tests/netlists/{name}.json")).unwrap();
+    let ucf =
+        std::fs::read_to_string(format!("{dir}/../open-nexys-fabric/tests/designs/{name}.ucf")).unwrap();
+    let pins = open_nexys_core::emulate::ucf_pins(&ucf);
+    Emulator::from_netlist(&json, name, &pins, "xc3s500e").unwrap()
+}
+
+/// Both engines run the same design to the same frames, cycle for cycle.
+#[test]
+fn netlist_and_bitstream_agree() {
+    for name in ["compare", "sevenseg", "stress", "arith"] {
+        let mut gates = Emulator::from_bytes(&build(name)).unwrap();
+        gates.set_turbo(false, None);
+        let mut words = from_netlist(name);
+        assert_eq!(words.engine(), "netlist");
+        let runs: [(u64, Inputs); 8] = [
+            (1, Inputs::default()),
+            (700, Inputs { switches: 0x5a, buttons: 0 }),
+            (3000, Inputs { switches: 0x5a, buttons: 1 }),
+            (513, Inputs { switches: 0x13, buttons: 2 }),
+            (2000, Inputs { switches: 0xff, buttons: 4 }),
+            (17, Inputs { switches: 0x80, buttons: 7 }),
+            (5000, Inputs { switches: 0x01, buttons: 0 }),
+            (999, Inputs { switches: 0x3c, buttons: 3 }),
+        ];
+        for (k, &(n, inputs)) in runs.iter().enumerate() {
+            let a = gates.run(n, inputs);
+            let b = words.run(n, inputs);
+            assert_eq!(a, b, "{name}, run {k}");
+        }
+        gates.reset();
+        words.reset();
+        let a = gates.run(4096, Inputs { switches: 0x21, buttons: 0 });
+        let b = words.run(4096, Inputs { switches: 0x21, buttons: 0 });
+        assert_eq!(a, b, "{name} after reset");
+    }
+}
+
+/// The netlist engine on longer runs: the display multiplexes, and real speed.
+#[test]
+fn netlist_display() {
+    let mut emu = from_netlist("sevenseg");
+    let f = emu.run(1000, Inputs::default());
+    assert_eq!(shown(&f), "___4");
+    let t = std::time::Instant::now();
+    let f = emu.run(10_000_000, Inputs::default());
+    eprintln!("sevenseg: {:.2}x real time", 0.2 / t.elapsed().as_secs_f64());
+    assert_eq!(shown(&f), "1234");
+    let f = emu.run(65536, Inputs { switches: 0xa5, buttons: 1 });
+    assert_eq!(shown(&f), "12A5");
+}
+
+/// How fast the netlist engine runs each design (`--ignored --nocapture`).
+#[test]
+#[ignore]
+fn netlist_real_time() {
+    for name in ["compare", "sevenseg", "stress", "arith"] {
+        let mut emu = from_netlist(name);
+        let t = std::time::Instant::now();
+        for _ in 0..50 {
+            emu.run_about(1_000_000, Inputs { switches: 0x5a, buttons: 0 });
+        }
+        eprintln!("{name}: {:.2}x real time", 1.0 / t.elapsed().as_secs_f64());
+    }
+}

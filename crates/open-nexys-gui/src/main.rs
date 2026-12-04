@@ -626,6 +626,12 @@ impl App {
     }
 
     /// The bitstream the current project builds to, if it exists.
+    /// The emulator runs the sources when it can (see [`emulator::Source`]).
+    fn emulator_source(&self, bit: PathBuf) -> emulator::Source {
+        let sources = self.analysis.top.clone().map(|top| (self.project.clone(), top, self.tools()));
+        emulator::Source { bit, sources }
+    }
+
     fn current_bitstream(&self) -> Option<PathBuf> {
         let top = self.analysis.top.as_deref()?;
         Some(self.project.output_bit(top)).filter(|p| p.is_file())
@@ -829,7 +835,8 @@ impl App {
                     }
                     // So does an open emulator: it runs the new bitstream from the start.
                     if self.emulator_view.is_some() {
-                        self.emulator_view = Some(emulator::EmulatorView::start(&o.bitstream, ctx));
+                        let src = self.emulator_source(o.bitstream.clone());
+                        self.emulator_view = Some(emulator::EmulatorView::start(src, ctx));
                     }
                     Outcome::Success(o, secs)
                 }
@@ -1339,7 +1346,8 @@ impl App {
                 .clicked()
             {
                 if let Some(bit) = self.current_bitstream() {
-                    self.emulator_view = Some(emulator::EmulatorView::start(&bit, ctx));
+                    let src = self.emulator_source(bit);
+                    self.emulator_view = Some(emulator::EmulatorView::start(src, ctx));
                 }
             }
             if let Some(p) = &self.programming {

@@ -219,26 +219,65 @@ impl OpenBackend {
         cancel: &CancelToken,
         events: &mut dyn FnMut(BuildEvent),
     ) -> Result<PathBuf, BuildError> {
+        let how = Export {
+            dir: "rtl",
+            suffix: "rtl",
+            stage: "RTL netlist (Yosys)",
+            commands: format!("prep -top {top}"),
+            purpose: "the RTL schematic",
+        };
+        self.export_json(project, top, &how, cancel, events)
+    }
+
+    /// Read the design the way the build does and write the flat word-level netlist the
+    /// board emulator compiles ([`open_nexys_wordsim::yosys_commands`]) to
+    /// `<out_dir>/emulate/<top>.emu.json`.
+    pub fn export_emulation(
+        &self,
+        project: &crate::project::Project,
+        top: &str,
+        cancel: &CancelToken,
+        events: &mut dyn FnMut(BuildEvent),
+    ) -> Result<PathBuf, BuildError> {
+        let how = Export {
+            dir: "emulate",
+            suffix: "emu",
+            stage: "Emulation netlist (Yosys)",
+            commands: open_nexys_wordsim::yosys_commands(top),
+            purpose: "emulating the sources",
+        };
+        self.export_json(project, top, &how, cancel, events)
+    }
+
+    fn export_json(
+        &self,
+        project: &crate::project::Project,
+        top: &str,
+        how: &Export,
+        cancel: &CancelToken,
+        events: &mut dyn FnMut(BuildEvent),
+    ) -> Result<PathBuf, BuildError> {
         let yosys = self.yosys().ok_or_else(|| {
-            BuildError::ToolchainMissing(
-                "the RTL schematic needs Yosys (included in the Open Nexys downloads, or OSS CAD Suite)"
-                    .into(),
-            )
+            BuildError::ToolchainMissing(format!(
+                "{} needs Yosys (included in the Open Nexys downloads, or OSS CAD Suite)",
+                how.purpose
+            ))
         })?;
-        let work = project.work_dir().join("rtl");
+        let work = project.work_dir().join(how.dir);
         fs::create_dir_all(&work).map_err(|e| BuildError::io(format!("creating {}", work.display()), e))?;
-        let stage = "RTL netlist (Yosys)";
+        let stage = how.stage;
         events(BuildEvent::StageStarted { name: stage, index: 0, total: 1 });
         let DesignInput { mut script, ghdl_module, copies, mut errors, .. } =
             self.read_design(&yosys, project, top, &work, stage, events)?;
-        let out = format!("{top}.rtl.json");
-        script.push_str(&format!("prep -top {top}\nwrite_json {out}\n"));
-        fs::write(work.join("rtl.ys"), &script).map_err(|e| BuildError::io("writing rtl.ys", e))?;
+        let out = format!("{top}.{}.json", how.suffix);
+        let ys = format!("{}.ys", how.suffix);
+        script.push_str(&format!("{}\nwrite_json {out}\n", how.commands));
+        fs::write(work.join(&ys), &script).map_err(|e| BuildError::io(format!("writing {ys}"), e))?;
         let mut cmd = tool_command(&yosys);
         if ghdl_module {
             cmd.args(["-m", "ghdl"]);
         }
-        cmd.args(["-q", "-l", "yosys.log", "-s", "rtl.ys"]).current_dir(&work);
+        cmd.args(["-q", "-l", "yosys.log", "-s", &ys]).current_dir(&work);
         let status = run_streaming(cmd, cancel, &mut |line| {
             let line = map_paths(&copies, line);
             let kind = LineKind::classify(&line);
@@ -267,6 +306,19 @@ impl OpenBackend {
             .map(VhdlFrontend::Plugin)
             .or_else(|| self.ghdl().map(VhdlFrontend::Standalone))
     }
+}
+
+/// What [`OpenBackend::export_json`] writes.
+struct Export {
+    /// Folder in the work directory.
+    dir: &'static str,
+    /// `<top>.<suffix>.json`.
+    suffix: &'static str,
+    stage: &'static str,
+    /// Yosys commands after reading the design.
+    commands: String,
+    /// What it is for (messages).
+    purpose: &'static str,
 }
 
 /// Port name (`led<0>`) → value.

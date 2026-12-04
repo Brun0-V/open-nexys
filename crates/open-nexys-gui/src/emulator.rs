@@ -1,16 +1,28 @@
-//! The board emulator window: the built bitstream running on a drawing of the Nexys 2,
-//! its switches and buttons clickable, its LEDs and display lit as the design drives them.
+//! The board emulator window: the design running on a drawing of the Nexys 2, its switches
+//! and buttons clickable, its LEDs and display lit as the design drives them. It runs the
+//! project's sources compiled (Yosys's netlist, as Silinx does) when it can, else the
+//! built bitstream gate by gate.
 //! The drawing is Silinx's (https://github.com/pmnmalo/Silinx, AGPL-3.0), ported to egui.
 //!
 //! A worker thread owns the [`Emulator`] and runs it in chunks of about 1/30 s of wall
 //! time; each chunk's [`Frame`] (brightness over the chunk) is what the window draws.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use open_nexys_core::backend::ToolPaths;
 use open_nexys_core::emulate::{Board, Digit, Emulator, Frame, Inputs, CLOCK_HZ};
+use open_nexys_core::project::Project;
+use open_nexys_core::runner::CancelToken;
+
+/// What to run: the project's sources when they compile, else the bitstream.
+pub struct Source {
+    pub bit: PathBuf,
+    /// The project, its top and the tools (`None`: the bitstream only).
+    pub sources: Option<(Project, String, ToolPaths)>,
+}
 
 /// What the window and the worker share.
 #[derive(Default)]
@@ -36,6 +48,8 @@ enum Status {
     Loading,
     Running {
         board: Box<Board>,
+        /// What runs, and why not the sources when it is the bitstream.
+        engine: String,
         seconds: f64,
         /// Simulated seconds per wall-clock second.
         rate: f64,
@@ -61,11 +75,12 @@ impl Drop for EmulatorView {
 }
 
 impl EmulatorView {
-    pub fn start(bit: &Path, ctx: &egui::Context) -> Self {
+    pub fn start(src: Source, ctx: &egui::Context) -> Self {
         let shared = Arc::new(Mutex::new(Shared { real_time: true, power: true, ..Default::default() }));
-        let (s, path, ctx) = (shared.clone(), bit.to_path_buf(), ctx.clone());
-        std::thread::spawn(move || worker(&path, &s, &ctx));
-        EmulatorView { path: bit.to_path_buf(), shared, open: true, latched: 0 }
+        let path = src.bit.clone();
+        let (s, ctx) = (shared.clone(), ctx.clone());
+        std::thread::spawn(move || worker(src, &s, &ctx));
+        EmulatorView { path, shared, open: true, latched: 0 }
     }
 
     pub fn show(&mut self, ctx: &egui::Context) {
@@ -88,14 +103,14 @@ impl EmulatorView {
             Status::Loading => {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new());
-                    ui.label("Reading the bitstream and rebuilding its logic…");
+                    ui.label("Compiling the design…");
                 });
                 return;
             }
             Status::Failed(e) => {
                 ui.colored_label(
                     Color32::from_rgb(230, 80, 80),
-                    format!("✖ Cannot emulate this bitstream: {e}"),
+                    format!("✖ Cannot emulate this design: {e}"),
                 );
                 return;
             }
@@ -130,7 +145,7 @@ impl EmulatorView {
         sh.pressed |= inputs.buttons & !sh.inputs.buttons;
         sh.inputs = inputs;
         ui.add_space(4.0);
-        if let Status::Running { seconds, rate, unmodeled, .. } = &sh.status {
+        if let Status::Running { seconds, rate, unmodeled, engine, .. } = &sh.status {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(format!(
                     "{} · {:.3} s simulated · {} · {:.2} M cycles/s",
@@ -148,6 +163,7 @@ impl EmulatorView {
                     rate * CLOCK_HZ as f64 / 1e6,
                 ));
             });
+            ui.weak(engine.as_str());
             if !unmodeled.is_empty() {
                 ui.weak(format!(
                     "The design also reads {} (not on the board model: held at 0).",
@@ -552,9 +568,33 @@ fn digit(p: &egui::Painter, o: Pos2, s: f32, d: Option<&Digit>) {
     p.circle_filled(o + Vec2::new(39.0, 58.0) * s, 3.2 * s, col(d.map(|d| d.dp).unwrap_or(0.0)));
 }
 
-fn worker(bit: &Path, shared: &Mutex<Shared>, ctx: &egui::Context) {
+/// The emulator for a source, and a line saying what it runs.
+fn load(src: Source) -> Result<(Emulator, String), String> {
+    let why = match src.sources {
+        Some((project, top, tools)) => {
+            match open_nexys_core::emulate::from_project(
+                &project,
+                &tools,
+                &top,
+                &CancelToken::new(),
+                &mut |_| {},
+            ) {
+                Ok(e) => return Ok((e, "Running the design's sources, compiled to machine code.".into())),
+                Err(e) => e,
+            }
+        }
+        None => "no project".into(),
+    };
+    let emu = Emulator::load(&src.bit)?;
+    Ok((
+        emu,
+        format!("Running the bitstream gate by gate (slower): the sources could not be compiled ({why})."),
+    ))
+}
+
+fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
     let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
-    let mut emu = match Emulator::load(bit) {
+    let (mut emu, engine) = match load(src) {
         Ok(e) => e,
         Err(e) => {
             lock().status = Status::Failed(e);
@@ -590,6 +630,7 @@ fn worker(bit: &Path, shared: &Mutex<Shared>, ctx: &egui::Context) {
         if paused {
             lock().status = Status::Running {
                 board: Box::new(board.clone()),
+                engine: engine.clone(),
                 seconds: emu.seconds(),
                 rate: 0.0,
                 unmodeled: unmodeled.clone(),
@@ -619,6 +660,7 @@ fn worker(bit: &Path, shared: &Mutex<Shared>, ctx: &egui::Context) {
             s.frame = frame;
             s.status = Status::Running {
                 board: Box::new(board.clone()),
+                engine: engine.clone(),
                 seconds: emu.seconds(),
                 rate,
                 unmodeled: unmodeled.clone(),

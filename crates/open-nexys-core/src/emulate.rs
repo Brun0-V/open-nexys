@@ -1,10 +1,14 @@
 //! Board emulator: run a built `.bit` on a model of the Nexys 2's switches, buttons, LEDs
 //! and seven-segment display.
 //!
-//! The bitstream itself is simulated, not the HDL: the fabric crate rebuilds the
-//! configured logic from the configuration bits ([`open_nexys_fabric::pnr::gatesim`]) and
-//! steps it one 50 MHz clock cycle at a time. Because the board's controls are found by
-//! package pin, no UCF is needed and any Nexys 2 bitstream works, ours or ISE's.
+//! Two engines run the design one 50 MHz clock cycle at a time:
+//! * the design's sources ([`Emulator::from_netlist`]): Yosys's word-level netlist,
+//!   compiled ([`open_nexys_wordsim`], after Silinx's compiled simulator); fast, the one
+//!   the GUI uses when it can. The UCF says which ports are on which pins.
+//! * the bitstream ([`Emulator::load`]): the fabric crate rebuilds the configured logic
+//!   from the configuration bits ([`open_nexys_fabric::pnr::gatesim`]) and steps it gate by
+//!   gate. Because the board's controls are found by package pin, no UCF is needed and any
+//!   Nexys 2 bitstream works, ours or ISE's.
 //!
 //! What the eye sees is computed over a window of cycles, as on the real board:
 //! * an LED's brightness is the fraction of cycles it was on (a PWM'd LED looks dim);
@@ -12,13 +16,15 @@
 //!   cycles its anode was on during which the segment was on too. A digit whose anode was
 //!   never on in the window keeps what it showed last (persistence of vision).
 //!
-//! The model is the fabric simulator's: one clock, every flip-flop ticks every cycle,
-//! asynchronous set/reset acts like synchronous, DCM outputs are not followed.
+//! The bitstream's model is the fabric simulator's: one clock, every flip-flop ticks every
+//! cycle, asynchronous set/reset acts like synchronous, DCM outputs are not followed. The
+//! netlist's has clocks made by the logic, asynchronous resets and latches; no DCMs either.
 
 use std::path::Path;
 
 use open_nexys_fabric::pnr::gatesim::{pad_bel, Circuit, Out3, Session, Turbo, TurboStats};
 use open_nexys_fabric::{bit_payload, device_for_part, graph::RoutingGraph, Fabric};
+use open_nexys_wordsim::Sim;
 
 /// The board's oscillator on B8.
 pub const CLOCK_HZ: u64 = 50_000_000;
@@ -103,13 +109,32 @@ pub struct Frame {
     pub cycles: u64,
 }
 
+/// What runs the design.
+enum Engine {
+    /// The bitstream, gate by gate.
+    Gates {
+        circuit: Box<Circuit>,
+        session: Box<Session>,
+        /// Skips the stretches where only fast counter bits change (`None`: every cycle).
+        turbo: Option<Box<Turbo>>,
+    },
+    /// The netlist, compiled.
+    Words { sim: Box<Sim>, map: Box<PortMap> },
+}
+
+/// Where the board's controls and displays are in the design's ports.
+struct PortMap {
+    /// Per switch and button (SW0..SW7, BTN0..BTN3): the (input, bit)s on its pin.
+    inputs: Vec<Vec<(usize, u8)>>,
+    /// The watch terms ([`open_nexys_wordsim::Options::watch`]) of LD0..LD7 on, AN0..AN3
+    /// on, and each anode's CA..CG, DP on (`None`: a pin the design does not drive).
+    terms: Vec<Option<usize>>,
+}
+
 /// A running board.
 pub struct Emulator {
     pub board: Board,
-    circuit: Circuit,
-    session: Session,
-    /// Skips the stretches where only fast counter bits change (`None`: every cycle is run).
-    turbo: Option<Turbo>,
+    engine: Engine,
     cycle: u64,
     digits: [Option<Digit>; 4],
     /// Package pins the design reads that are not switches or buttons (they read 0).
@@ -120,6 +145,41 @@ impl std::fmt::Debug for Emulator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Emulator").field("board", &self.board).field("cycle", &self.cycle).finish()
     }
+}
+
+/// Run a project's sources (see [`Emulator::from_netlist`]): Yosys writes the netlist (a
+/// few seconds), read with the project's UCF.
+pub fn from_project(
+    project: &crate::project::Project,
+    tools: &crate::backend::ToolPaths,
+    top: &str,
+    cancel: &crate::runner::CancelToken,
+    events: &mut dyn FnMut(crate::backend::BuildEvent),
+) -> Result<Emulator, String> {
+    let ucf = project.constraints.as_ref().ok_or("the project has no UCF to say where its ports are")?;
+    let ucf = std::fs::read_to_string(ucf).map_err(|e| format!("{}: {e}", ucf.display()))?;
+    let json = crate::backend::open::OpenBackend::new(tools.clone())
+        .export_emulation(project, top, cancel, events)
+        .map_err(|e| match e {
+            crate::backend::BuildError::StageFailed { errors, .. } if !errors.is_empty() => {
+                format!("Yosys: {}", errors.join("; "))
+            }
+            e => e.to_string(),
+        })?;
+    let json = std::fs::read_to_string(&json).map_err(|e| format!("{}: {e}", json.display()))?;
+    Emulator::from_netlist(&json, top, &ucf_pins(&ucf), &project.device.part)
+}
+
+/// The package pins of a UCF's ports: (port, index) → pin, names lower-cased.
+pub fn ucf_pins(ucf: &str) -> Vec<(String, Option<i64>, String)> {
+    let (file, _) = crate::ucf::parse(ucf);
+    file.nets()
+        .filter_map(|n| {
+            let pin = n.loc()?.to_ascii_uppercase();
+            let (base, idx) = n.base_and_index();
+            Some((base.to_ascii_lowercase(), idx, pin))
+        })
+        .collect()
 }
 
 /// Switches and buttons, the circuit's first inputs.
@@ -183,9 +243,99 @@ impl Emulator {
             .filter(|&i| circuit.reads_input(i))
             .map(|i| inputs[i].0.clone())
             .collect();
-        let session = circuit.session();
-        let turbo = Some(Turbo::new(&circuit));
-        Ok(Emulator { board, circuit, session, turbo, cycle: 0, digits: [None; 4], unmodeled })
+        let session = Box::new(circuit.session());
+        let turbo = Some(Box::new(Turbo::new(&circuit)));
+        let engine = Engine::Gates { circuit: Box::new(circuit), session, turbo };
+        Ok(Emulator { board, engine, cycle: 0, digits: [None; 4], unmodeled })
+    }
+
+    /// Run the design's sources: Yosys's netlist of `top` (written after
+    /// [`open_nexys_wordsim::yosys_commands`]), its ports on the pins `pins` gives
+    /// ([`ucf_pins`]), on the Nexys 2 with this die (`xc3s500e` or `xc3s1200e`).
+    pub fn from_netlist(
+        json: &str,
+        top: &str,
+        pins: &[(String, Option<i64>, String)],
+        device: &str,
+    ) -> Result<Self, String> {
+        let board = Board::nexys2(device);
+        let clock = pins.iter().find(|(_, _, pin)| pin == "B8").map(|(port, _, _)| port.clone());
+        let lower = |s: &str| s.to_ascii_lowercase();
+        // The clock's port name as the netlist spells it.
+        // A first look (interpreted): the ports' names, the clock's as spelled there.
+        let probe =
+            Sim::new(json, top, &open_nexys_wordsim::Options { interpret: true, ..Default::default() })?;
+        let p = probe.program();
+        let clock = clock.and_then(|c| p.inputs.iter().find(|q| lower(&q.name) == c)).map(|q| q.name.clone());
+        let bit_on = |ports: &[open_nexys_wordsim::program::Port], pin: &str| -> Vec<(usize, u8)> {
+            pins.iter()
+                .filter(|(_, _, p)| p == pin)
+                .filter_map(|(port, idx, _)| {
+                    let i = ports.iter().position(|p| lower(&p.name) == *port)?;
+                    Some((i, ports[i].bit(*idx)?))
+                })
+                .collect()
+        };
+        let inputs: Vec<Vec<(usize, u8)>> =
+            board.input_pins().iter().map(|(_, pin)| bit_on(&p.inputs, pin)).collect();
+        // The board's outputs as (port name, bit).
+        let outs: Vec<Option<(String, u8)>> = board
+            .output_pins()
+            .iter()
+            .map(|(_, pin)| bit_on(&p.outputs, pin).first().map(|&(i, b)| (p.outputs[i].name.clone(), b)))
+            .collect();
+        // Inputs on other pins (or none) read 0.
+        let mut unmodeled = vec![];
+        for port in &p.inputs {
+            if Some(port.slot) == p.clock && clock.as_deref().is_none_or(|c| c == port.name) {
+                continue;
+            }
+            let on_board = (0..port.w)
+                .all(|b| inputs.iter().flatten().any(|&(i, bit)| p.inputs[i].name == port.name && bit == b));
+            if !on_board && clock.as_deref() != Some(port.name.as_str()) {
+                unmodeled.push(port.name.clone());
+            }
+        }
+        // What the eye sees, counted by the compiled code: each LED on (1), each anode on
+        // (0), each segment on (0) while its anode is.
+        let mut watch = vec![];
+        let mut terms = vec![];
+        let mut term = |parts: Vec<Option<(String, u8, bool)>>| {
+            terms.push(parts.iter().all(Option::is_some).then(|| {
+                watch.push(parts.into_iter().flatten().collect());
+                watch.len() - 1
+            }));
+        };
+        let at = |i: usize, level: bool| outs[i].clone().map(|(n, b)| (n, b, level));
+        for i in 0..8 {
+            term(vec![at(LEDS + i, true)]);
+        }
+        for d in 0..4 {
+            term(vec![at(ANODES + d, false)]);
+        }
+        for d in 0..4 {
+            for k in 0..8 {
+                term(vec![at(ANODES + d, false), at(SEGS + k, false)]);
+            }
+        }
+        let opts = open_nexys_wordsim::Options { clock, watch, ..Default::default() };
+        let sim = Sim::new(json, top, &opts)?;
+        let map = Box::new(PortMap { inputs, terms });
+        Ok(Emulator {
+            board,
+            engine: Engine::Words { sim: Box::new(sim), map },
+            cycle: 0,
+            digits: [None; 4],
+            unmodeled,
+        })
+    }
+
+    /// Which engine runs the design: `"netlist"` or `"bitstream"`.
+    pub fn engine(&self) -> &'static str {
+        match self.engine {
+            Engine::Gates { .. } => "bitstream",
+            Engine::Words { .. } => "netlist",
+        }
     }
 
     /// Cycles run since loading or the last [`Emulator::reset`].
@@ -198,30 +348,46 @@ impl Emulator {
         self.cycle as f64 / CLOCK_HZ as f64
     }
 
-    /// Logic nodes and flip-flops that drive the board's outputs.
+    /// Logic nodes and flip-flops (bitstream), or operations and registers (netlist).
     pub fn stats(&self) -> (usize, usize) {
-        self.circuit.stats()
+        match &self.engine {
+            Engine::Gates { circuit, .. } => circuit.stats(),
+            Engine::Words { sim, .. } => (sim.program().stats.ops, sim.program().stats.registers),
+        }
     }
 
     /// Like pressing PROG: every register back to its initial value.
     pub fn reset(&mut self) {
-        self.session = self.circuit.session();
+        match &mut self.engine {
+            Engine::Gates { circuit, session, .. } => **session = circuit.session(),
+            Engine::Words { sim, .. } => {
+                // (It settled once already: it settles again.)
+                let _ = sim.reset();
+            }
+        }
         self.cycle = 0;
         self.digits = [None; 4];
     }
 
-    /// Skip repeated stretches of cycles (on by default; the results are the same either
-    /// way). `window`: cycles watched before choosing what to skip (`None`: the default).
+    /// Skip repeated stretches of cycles (bitstream; on by default; the results are the same
+    /// either way). `window`: cycles watched before choosing what to skip (`None`: the default).
     pub fn set_turbo(&mut self, on: bool, window: Option<u64>) {
-        self.turbo = on.then(|| match window {
-            Some(w) => Turbo::with_window(&self.circuit, w),
-            None => Turbo::new(&self.circuit),
-        });
+        if let Engine::Gates { circuit, turbo, .. } = &mut self.engine {
+            *turbo = on.then(|| {
+                Box::new(match window {
+                    Some(w) => Turbo::with_window(circuit, w),
+                    None => Turbo::new(circuit),
+                })
+            });
+        }
     }
 
-    /// How much skipping helps this design (`None`: turned off).
+    /// How much skipping helps this design (`None`: turned off, or the netlist engine).
     pub fn turbo_stats(&self) -> Option<TurboStats> {
-        self.turbo.as_ref().map(|t| t.stats())
+        match &self.engine {
+            Engine::Gates { turbo, .. } => turbo.as_ref().map(|t| t.stats()),
+            Engine::Words { .. } => None,
+        }
     }
 
     /// Run `cycles` clock cycles with the controls held at `inputs`.
@@ -236,9 +402,8 @@ impl Emulator {
     }
 
     fn run_inner(&mut self, cycles: u64, inputs: Inputs, overshoot: bool) -> Frame {
-        for (i, v) in self.session.ins[..BOARD_INPUTS].iter_mut().enumerate() {
-            *v = if i < 8 { inputs.switches >> i & 1 == 1 } else { inputs.buttons >> (i - 8) & 1 == 1 };
-        }
+        let level =
+            |i: usize| if i < 8 { inputs.switches >> i & 1 == 1 } else { inputs.buttons >> (i - 8) & 1 == 1 };
         let mut led_on = [0u64; 8];
         let mut an_on = [0u64; 4];
         let mut seg_on = [[0u64; 8]; 4];
@@ -255,13 +420,45 @@ impl Emulator {
                 }
             }
         };
-        let cycles = match &mut self.turbo {
-            Some(t) => t.run(&self.circuit, &mut self.session, cycles, overshoot, &mut add),
-            None => {
-                for _ in 0..cycles {
-                    self.circuit.eval(&mut self.session);
-                    add(&self.session.outs, 1);
-                    self.circuit.step_edge(&mut self.session);
+        let cycles = match &mut self.engine {
+            Engine::Gates { circuit, session, turbo } => {
+                for (i, v) in session.ins[..BOARD_INPUTS].iter_mut().enumerate() {
+                    *v = level(i);
+                }
+                match turbo {
+                    Some(t) => t.run(circuit, session, cycles, overshoot, &mut add),
+                    None => {
+                        for _ in 0..cycles {
+                            circuit.eval(session);
+                            add(&session.outs, 1);
+                            circuit.step_edge(session);
+                        }
+                        cycles
+                    }
+                }
+            }
+            Engine::Words { sim, map } => {
+                let mut vals: Vec<u64> = vec![0; sim.program().inputs.len()];
+                for (i, bits) in map.inputs.iter().enumerate() {
+                    for &(port, bit) in bits {
+                        vals[port] |= (level(i) as u64) << bit;
+                    }
+                }
+                for (i, v) in vals.into_iter().enumerate() {
+                    sim.set_input(i, v);
+                }
+                // (An error, a design that does not settle: it stops.)
+                let _ = sim.run(cycles);
+                let counts = sim.take_counts();
+                let n = |t: usize| map.terms[t].map_or(0, |k| counts[k]);
+                for (i, c) in led_on.iter_mut().enumerate() {
+                    *c = n(i);
+                }
+                for d in 0..4 {
+                    an_on[d] = n(8 + d);
+                    for (k, c) in seg_on[d].iter_mut().enumerate() {
+                        *c = n(12 + d * 8 + k);
+                    }
                 }
                 cycles
             }

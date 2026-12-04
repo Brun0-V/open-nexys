@@ -2,7 +2,7 @@
   "name": "open-nexys",
   "displayName": "Open Nexys",
   "description": "Build, check and program Digilent Nexys 2 (Spartan-3E) FPGA designs from VS Code: ISE or fully open-source backend, USB programming, Platform Flash, IP cores.",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "publisher": "brun0-v",
   "license": "MIT",
   "icon": "media/icon.png",

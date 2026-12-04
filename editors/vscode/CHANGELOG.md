@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.5: board emulator runs the sources
+
+Released together with `open-nexys` 0.7.5. The extension itself is unchanged.
+
+- *Emulate board* now runs the design's sources, the way
+  [Silinx](https://github.com/pmnmalo/Silinx) does: Yosys reads them as words (an adder is
+  one addition, a RAM an array), and the result is compiled to machine code with
+  Cranelift. Logic whose inputs did not change is skipped. The `.ucf` says which ports go
+  to the switches, buttons, LEDs and display.
+- Designs with multipliers, RAM or shift registers run about 100 times faster than in
+  0.7.4 (0.004× to 0.5× real time on a slow 2-core PC); counters, PWM and the
+  multiplexed display stay at 2× to 3× real time.
+- Clocks made by the logic (a divided clock, a button), asynchronous resets, falling
+  edges, latches, division and signed arithmetic are modelled.
+- When the sources cannot be compiled (a DCM, a signal wider than 64 bits, VHDL without
+  GHDL), it runs the `.bit` gate by gate as before; the window says which engine runs and
+  why. `open-nexys emulate --bitstream` forces the bitstream.
+
 ## 0.7.4: board emulator in real time
 
 Released together with `open-nexys` 0.7.4. The extension itself is unchanged.
