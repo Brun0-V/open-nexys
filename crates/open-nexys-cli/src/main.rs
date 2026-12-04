@@ -680,6 +680,7 @@ fn cmd_sim(args: SimArgs) -> Result<ExitCode, String> {
     if json_mode() {
         emit(serde_json::json!({"event": "result", "ok": out.passed, "testbench": out.testbench,
             "wave": out.wave.display().to_string(), "errors": out.errors, "warnings": out.warnings,
+            "stop_time_fs": out.stop_time, "hit_stop_time": out.hit_stop_time,
             "viewer": sim::find_viewer().map(|v| v.display().to_string())}));
     } else {
         if out.passed {
@@ -697,6 +698,12 @@ fn cmd_sim(args: SimArgs) -> Result<ExitCode, String> {
                 plural(out.errors),
                 out.warnings,
                 plural(out.warnings)
+            );
+        }
+        if out.hit_stop_time {
+            let at = out.stop_time.map(open_nexys_core::wave::format_time).unwrap_or_default();
+            println!(
+                "{DIM}ran for {at}, the stop time; checks after that never ran (raise it with --stop-time or [sim] stop_time){DIM:#}"
             );
         }
         println!("waveform: {}", out.wave.display());

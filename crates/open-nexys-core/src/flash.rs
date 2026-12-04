@@ -134,8 +134,7 @@ pub fn read_mcs(text: &str) -> Result<Vec<u8>, FlashError> {
 pub fn read_cor(bit: &[u8]) -> Result<u32, FlashError> {
     let h: BitHeader = bitfile::parse_header(bit)?;
     let data = &bit[h.data_offset..h.data_offset + h.data_len];
-    let words: Vec<u32> =
-        data.chunks_exact(4).map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let words: Vec<u32> = data.as_chunks::<4>().0.iter().map(|c| u32::from_be_bytes(*c)).collect();
     let mut i = words.iter().position(|&w| w == 0xaa99_5566).ok_or(FlashError::NoCor)? + 1;
     while i < words.len() {
         let w = words[i];

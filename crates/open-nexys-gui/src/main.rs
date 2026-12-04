@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 mod layout;
 mod rtl;
+mod wave;
 
 const MAX_LOG_LINES: usize = 50_000;
 const RED: Color32 = Color32::from_rgb(225, 80, 80);
@@ -115,7 +116,8 @@ struct Settings {
 enum Msg {
     Event(BuildEvent),
     Done(Result<BuildOutcome, BuildError>),
-    SimDone(Result<SimOutcome, BuildError>),
+    /// The simulation ended; its waveform, read for the viewer, when it wrote one.
+    SimDone(Result<SimOutcome, BuildError>, Option<Result<Box<open_nexys_core::wave::Wave>, String>>),
     /// The RTL netlist for the schematic was written (or not).
     RtlDone(Result<PathBuf, BuildError>),
 }
@@ -195,6 +197,8 @@ struct App {
     layout_view: Option<layout::LayoutView>,
     /// The RTL schematic window.
     rtl_view: Option<rtl::RtlView>,
+    /// The waveform window (kept when closed, so reopening shows the same signals).
+    wave_view: Option<wave::WaveView>,
 }
 
 impl App {
@@ -210,6 +214,7 @@ impl App {
             window_title: String::new(),
             layout_view: None,
             rtl_view: None,
+            wave_view: None,
             project: Project::new(cwd),
             project_path: None,
             analysis: Analysis::default(),
@@ -274,6 +279,7 @@ impl App {
         self.outcome = None;
         self.layout_view = None;
         self.rtl_view = None;
+        self.wave_view = None;
         self.changed();
         self.probe();
     }
@@ -558,13 +564,38 @@ impl App {
                 let _ = tx.send(Msg::Event(e));
                 ctx.request_repaint();
             });
-            let _ = tx.send(Msg::SimDone(result));
+            // Reading the waveform can take a moment for a long run; do it here, not in the UI.
+            let wave = match &result {
+                Ok(o) if o.wave.is_file() => Some(open_nexys_core::wave::Wave::open(&o.wave).map(Box::new)),
+                _ => None,
+            };
+            let _ = tx.send(Msg::SimDone(result, wave));
             ctx.request_repaint();
         });
         self.log.clear();
         self.outcome = None;
         self.running =
             Some(Running { rx, cancel, stage: None, started: std::time::Instant::now(), notice: None });
+    }
+
+    /// How long to simulate: `[sim] stop_time` in the project, 1 ms when unset.
+    fn stop_time_field(&mut self, ui: &mut egui::Ui, enabled: bool) {
+        let mut text = self.project.sim.stop_time.clone().unwrap_or_default();
+        let valid = text.trim().is_empty() || open_nexys_core::wave::parse_time(&text).is_some_and(|t| t > 0);
+        ui.label("for");
+        let edit = egui::TextEdit::singleline(&mut text)
+            .hint_text(sim::DEFAULT_STOP_TIME)
+            .desired_width(64.0)
+            .text_color_opt((!valid).then_some(RED));
+        let response = ui.add_enabled(enabled, edit).on_hover_text(
+            "Simulated time, e.g. 500us, 20ms or 1.5s (default 1ms). A testbench clock runs \
+             forever, so the run stops here. Long runs take a while: 1 s of a 50 MHz clock is \
+             50 million cycles. Saved in the project.",
+        );
+        if response.changed() {
+            let t = text.trim();
+            self.project.sim.stop_time = (!t.is_empty()).then(|| t.to_string());
+        }
     }
 
     /// Write the RTL netlist with Yosys in the background, then open the schematic.
@@ -731,6 +762,7 @@ impl App {
         let Some(run) = &mut self.running else { return };
         let mut done = None;
         let mut rtl_done = None;
+        let mut sim_wave = None;
         while let Ok(msg) = run.rx.try_recv() {
             match msg {
                 Msg::Event(BuildEvent::StageStarted { name, index, total }) => {
@@ -745,7 +777,10 @@ impl App {
                 }
                 Msg::Event(BuildEvent::StageFinished { .. }) => {}
                 Msg::Done(r) => done = Some(r.map(Ok)),
-                Msg::SimDone(r) => done = Some(r.map(Err)),
+                Msg::SimDone(r, w) => {
+                    done = Some(r.map(Err));
+                    sim_wave = w;
+                }
                 Msg::RtlDone(r) => rtl_done = Some(r),
             }
         }
@@ -789,7 +824,20 @@ impl App {
                     }
                     Outcome::Success(o, secs)
                 }
-                Ok(Err(o)) => Outcome::Simulated(o, secs),
+                Ok(Err(o)) => {
+                    match sim_wave {
+                        Some(Ok(w)) => match &mut self.wave_view {
+                            Some(v) => v.replace(*w, &o.wave, o.reports.clone(), o.stop_time),
+                            None => {
+                                self.wave_view =
+                                    Some(wave::WaveView::new(*w, &o.wave, o.reports.clone(), o.stop_time))
+                            }
+                        },
+                        Some(Err(e)) => self.notice = Some(format!("✖ Could not read the waveform: {e}")),
+                        None => {}
+                    }
+                    Outcome::Simulated(o, secs)
+                }
                 Err(BuildError::StageFailed { stage, code, errors, hint }) => {
                     let mut msg = format!(
                         "{stage} failed{}",
@@ -832,6 +880,25 @@ impl App {
                     self.save_project(true);
                 }
                 ui.separator();
+                if ui
+                    .button("Open waveform file…")
+                    .on_hover_text("A .ghw, .vcd or .fst from any simulator")
+                    .clicked()
+                {
+                    ui.close_menu();
+                    let dir = self.pick_dir();
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("Waveforms", &["ghw", "vcd", "fst"])
+                        .set_directory(dir)
+                        .pick_file()
+                    {
+                        match wave::WaveView::open_file(&p, Vec::new(), None) {
+                            Ok(v) => self.wave_view = Some(v),
+                            Err(e) => self.notice = Some(format!("✖ Could not read the waveform: {e}")),
+                        }
+                    }
+                }
+                ui.separator();
                 if ui.button("Quit").clicked() {
                     ui.close_menu();
                     self.request(ui.ctx(), PendingAction::Quit);
@@ -846,6 +913,20 @@ impl App {
                 {
                     ui.close_menu();
                     self.start_rtl(ui.ctx());
+                }
+                if ui
+                    .add_enabled(self.wave_view.is_some(), egui::Button::new("Waveform"))
+                    .on_hover_text(if self.wave_view.is_some() {
+                        "The signals of the last simulation over time"
+                    } else {
+                        "Simulate a testbench first"
+                    })
+                    .clicked()
+                {
+                    ui.close_menu();
+                    if let Some(v) = &mut self.wave_view {
+                        v.open = true;
+                    }
                 }
                 let layout = self.current_layout();
                 let tip = if layout.is_some() {
@@ -1186,6 +1267,9 @@ impl App {
             {
                 self.start_sim(ctx);
             }
+            if has_bench {
+                self.stop_time_field(ui, !busy);
+            }
             // Needs only the sources and a top entity (no pins), like a simulation.
             let has_top = self.analysis.top.is_some();
             if ui
@@ -1323,18 +1407,37 @@ impl App {
                     )
                 };
                 ui.label(RichText::new(text).color(color).strong());
+                if o.hit_stop_time {
+                    let at = o.stop_time.map(open_nexys_core::wave::format_time).unwrap_or_default();
+                    ui.label(
+                        RichText::new(format!(
+                            "Ran for {at}, the stop time; checks after that never ran. \
+                             Need longer? Change the time next to Simulate."
+                        ))
+                        .weak(),
+                    );
+                }
                 ui.horizontal(|ui| {
                     if o.wave.is_file() {
-                        match sim::find_viewer() {
-                            Some(v) => {
-                                if ui.button("Open waveform").clicked() {
-                                    if let Err(e) = sim::open_viewer(&v, &o.wave) {
-                                        self.notice = Some(format!("✖ Could not start {}: {e}", v.display()));
+                        if ui.button("Show waveform").clicked() {
+                            match &mut self.wave_view {
+                                Some(v) if v.path() == o.wave => v.open = true,
+                                _ => match wave::WaveView::open_file(&o.wave, o.reports.clone(), o.stop_time)
+                                {
+                                    Ok(v) => self.wave_view = Some(v),
+                                    Err(e) => {
+                                        self.notice = Some(format!("✖ Could not read the waveform: {e}"))
                                     }
-                                }
+                                },
                             }
-                            None => {
-                                ui.weak("Install Surfer or GTKWave to look at the waveform.");
+                        }
+                        if let Some(v) = sim::find_viewer() {
+                            let name =
+                                v.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                            if ui.button(format!("Open in {name}")).clicked() {
+                                if let Err(e) = sim::open_viewer(&v, &o.wave) {
+                                    self.notice = Some(format!("✖ Could not start {}: {e}", v.display()));
+                                }
                             }
                         }
                         if ui.button("Open folder").clicked() {
@@ -1485,6 +1588,9 @@ impl eframe::App for App {
             if !v.open {
                 self.rtl_view = None;
             }
+        }
+        if let Some(v) = self.wave_view.as_mut().filter(|v| v.open) {
+            v.show(ctx);
         }
         self.unsaved_dialog(ctx);
         self.password_dialog(ctx);

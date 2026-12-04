@@ -34,6 +34,54 @@ pub struct SimOutcome {
     /// Assertions or reports of severity error/failure.
     pub errors: usize,
     pub warnings: usize,
+    /// `assert`s and `report`s that fired, in order.
+    pub reports: Vec<Report>,
+    /// The stop time asked for, in fs.
+    pub stop_time: Option<u64>,
+    /// The run was cut off at the stop time (the testbench's clock was still running), rather
+    /// than ending by itself, e.g. with `std.env.finish`.
+    pub hit_stop_time: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ReportSeverity {
+    Note,
+    Warning,
+    Error,
+    Failure,
+}
+
+/// An `assert` or `report` during the run, e.g. `tb.vhd:12:5:@15ns:(assertion error): y wrong`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    /// Simulated time, in fs.
+    pub time: u64,
+    pub severity: ReportSeverity,
+    pub message: String,
+    /// `file:line`.
+    pub location: String,
+}
+
+/// Parse one line of GHDL's output as an assertion or report.
+pub fn parse_report(line: &str) -> Option<Report> {
+    let at = line.find(":@")?;
+    let location = line[..at].rsplit_once(':').map_or(&line[..at], |(file, _)| file).to_string();
+    let rest = &line[at + 2..];
+    let (time, rest) = rest.split_once(":(")?;
+    let (kind, message) = rest.split_once("):")?;
+    let severity = match kind.rsplit(' ').next()? {
+        "note" => ReportSeverity::Note,
+        "warning" => ReportSeverity::Warning,
+        "error" => ReportSeverity::Error,
+        "failure" => ReportSeverity::Failure,
+        _ => return None,
+    };
+    Some(Report {
+        time: crate::wave::parse_time(time)?,
+        severity,
+        message: message.trim().to_string(),
+        location,
+    })
 }
 
 /// GHDL as a standalone program (simulation cannot use the Yosys plugin).
@@ -109,7 +157,12 @@ pub fn simulate(
     })?;
     let stop =
         opts.stop_time.clone().or_else(|| project.sim.stop_time.clone()).unwrap_or(DEFAULT_STOP_TIME.into());
-    let stop: String = stop.chars().filter(|c| !c.is_whitespace()).collect();
+    // GHDL wants e.g. `500us` or `1sec` and rejects `1s`; hand it an exact count of fs.
+    let stop_fs = crate::wave::parse_time(&stop).filter(|&t| t > 0).ok_or_else(|| {
+        BuildError::Precheck(vec![Diagnostic::error(format!(
+            "stop time `{stop}` is not a time; write a number and a unit, e.g. 500us, 20ms or 1.5s"
+        ))])
+    })?;
 
     let vhdl: Vec<&PathBuf> = project.sources.iter().filter(|p| is_vhdl(p)).collect();
     for p in project.sources.iter().filter(|p| !is_vhdl(p)) {
@@ -133,6 +186,8 @@ pub fn simulate(
 
     let mut errors = 0;
     let mut warnings = 0;
+    let mut reports = Vec::new();
+    let hit_stop = std::cell::Cell::new(false);
     // A stage may take several GHDL runs: `index` announces it (first run), `last` ends it.
     let stage = |name: &'static str,
                  index: Option<usize>,
@@ -140,7 +195,8 @@ pub fn simulate(
                  args: Vec<String>,
                  events: &mut dyn FnMut(BuildEvent),
                  errors: &mut usize,
-                 warnings: &mut usize|
+                 warnings: &mut usize,
+                 reports: &mut Vec<Report>|
      -> Result<bool, BuildError> {
         if let Some(index) = index {
             events(BuildEvent::StageStarted { name, index, total: 2 });
@@ -148,6 +204,10 @@ pub fn simulate(
         let mut cmd = tool_command(&ghdl);
         cmd.args(&args).current_dir(&work);
         let mut on_line = |line: String| {
+            reports.extend(parse_report(&line));
+            if line.contains("stopped by --stop-time") {
+                hit_stop.set(true);
+            }
             let kind = match parse_tool_line(&line).map(|d| d.severity) {
                 Some(Severity::Error) => LineKind::Error,
                 Some(Severity::Warning) => LineKind::Warning,
@@ -179,8 +239,8 @@ pub fn simulate(
     make.extend(flags.iter().map(|s| s.to_string()));
     make.push(tb.clone());
     // `-i` only records the files; `-m` compiles them in dependency order and reports errors.
-    let ok = stage("Analyze", Some(0), false, analyze, events, &mut errors, &mut warnings)?
-        && stage("Analyze", None, true, make, events, &mut errors, &mut warnings)?;
+    let ok = stage("Analyze", Some(0), false, analyze, events, &mut errors, &mut warnings, &mut reports)?
+        && stage("Analyze", None, true, make, events, &mut errors, &mut warnings, &mut reports)?;
     if !ok {
         return Err(BuildError::StageFailed {
             stage: "Analyze",
@@ -196,11 +256,21 @@ pub fn simulate(
     run.extend(flags.iter().map(|s| s.to_string()));
     run.push(tb.clone());
     run.push(format!("--wave={tb}.ghw"));
-    run.push(format!("--stop-time={stop}"));
+    run.push(format!("--stop-time={stop_fs}fs"));
     errors = 0;
     warnings = 0;
-    let clean = stage("Simulate", Some(1), true, run, events, &mut errors, &mut warnings)?;
-    Ok(SimOutcome { testbench: tb, wave, passed: clean && errors == 0, errors, warnings })
+    reports.clear();
+    let clean = stage("Simulate", Some(1), true, run, events, &mut errors, &mut warnings, &mut reports)?;
+    Ok(SimOutcome {
+        testbench: tb,
+        wave,
+        passed: clean && errors == 0,
+        errors,
+        warnings,
+        reports,
+        stop_time: Some(stop_fs),
+        hit_stop_time: hit_stop.get(),
+    })
 }
 
 #[cfg(test)]
@@ -219,6 +289,21 @@ mod tests {
     const DUT: &str = "library ieee; use ieee.std_logic_1164.all;
         entity inv is port(a : in std_logic; y : out std_logic); end;
         architecture rtl of inv is begin y <= not a; end;";
+
+    #[test]
+    fn parses_reports() {
+        let r = parse_report("tb.vhd:4:21:@15ns:(assertion error): y wrong").unwrap();
+        assert_eq!(r.time, 15_000_000);
+        assert_eq!(r.severity, ReportSeverity::Error);
+        assert_eq!(r.message, "y wrong");
+        assert_eq!(r.location, "tb.vhd:4");
+        let r = parse_report("C:\\x\\tb.vhd:5:23:@16500ps:(report note): note here").unwrap();
+        assert_eq!(
+            (r.time, r.severity, r.location.as_str()),
+            (16_500_000, ReportSeverity::Note, "C:\\x\\tb.vhd:5")
+        );
+        assert!(parse_report("ghdl:info: simulation stopped by --stop-time @1ms").is_none());
+    }
 
     #[test]
     fn picks_the_only_testbench() {
@@ -262,7 +347,14 @@ mod tests {
             })
             .unwrap();
         assert!(out.passed, "{lines:?}");
+        assert!(out.hit_stop_time, "the clock runs until the stop time");
         assert!(out.wave.is_file());
+        // The built-in viewer reads the waveform back.
+        let mut w = crate::wave::Wave::open(&out.wave).unwrap();
+        let y = w.find("tb.y").unwrap();
+        w.load(&[y]);
+        assert_eq!(w.value_at(y, 15_000_000, Default::default()).unwrap().text, "0");
+        assert_eq!(w.next_change(y, 0), Some(10_000_000));
 
         let bad = project(dir.path(), &[("tb.vhd", &tb("1")), ("inv.vhd", DUT)]);
         let out =
@@ -270,5 +362,7 @@ mod tests {
                 .unwrap();
         assert!(!out.passed);
         assert_eq!(out.errors, 1);
+        assert_eq!(out.reports.len(), 1);
+        assert_eq!(out.reports[0].time, 15_000_000);
     }
 }

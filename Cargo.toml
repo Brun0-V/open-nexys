@@ -3,11 +3,15 @@ resolver = "2"
 members = ["crates/open-nexys-core", "crates/open-nexys-cli", "crates/open-nexys-gui", "crates/open-nexys-fabric"]
 
 [workspace.package]
-version = "0.7.1"
+version = "0.7.2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/Brun0-V/open-nexys"
-rust-version = "1.85"
+rust-version = "1.90"
+
+[workspace.lints.clippy]
+# With rust-version 1.88+ this lint asks for let-chains, which edition 2021 doesn't have.
+collapsible_if = "allow"
 
 [workspace.dependencies]
 open-nexys-core = { path = "crates/open-nexys-core" }

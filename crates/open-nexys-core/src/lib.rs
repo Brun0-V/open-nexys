@@ -23,6 +23,7 @@ pub mod usbjtag;
 pub mod util;
 pub mod verilog;
 pub mod vhdl;
+pub mod wave;
 pub mod windriver;
 
 pub use backend::{Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest};

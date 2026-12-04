@@ -2,7 +2,7 @@
 
 ## Building from source
 
-Open Nexys is written in Rust. You'll need [Rust](https://rustup.rs/) stable 1.85 or newer.
+Open Nexys is written in Rust. You'll need [Rust](https://rustup.rs/) stable 1.90 or newer.
 
 Build the workspace in release mode:
 

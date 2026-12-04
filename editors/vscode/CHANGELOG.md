@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.2: built-in waveform viewer
+
+Released together with `open-nexys` 0.7.2. The extension itself is unchanged.
+
+`open-nexys` 0.7.2 adds a waveform viewer to its graphical interface:
+
+- *⏵ Simulate* opens the signals in a window: a signal tree with a filter, zoom with the
+  scroll wheel, drag to pan, a cursor that reads every value and jumps between changes
+  (←/→), hex/binary/unsigned/signed vectors, state machines by their state names.
+- Each `assert`/`report` is marked on the time ruler where it fired.
+- Simulating again keeps the chosen signals and zoom. *File › Open waveform file…* opens
+  any `.ghw`, `.vcd` or `.fst`.
+- A stop-time box next to *⏵ Simulate* (saved as `[sim] stop_time`). When a run is cut off
+  at the stop time, the GUI and `open-nexys sim` say so, since later checks never ran.
+- Stop times like `1.5s` work (GHDL itself only accepts `1500ms` or `1.5sec`); a stop time
+  that is not a time is reported before anything runs.
+- Building from source now needs Rust 1.90.
+
 ## 0.7.1: RTL viewer UI overhaul
 
 Released together with `open-nexys` 0.7.1.

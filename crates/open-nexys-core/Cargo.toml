@@ -18,6 +18,8 @@ nusb = "0.2"
 tar = { version = "0.4", default-features = false }
 zstd = "0.13"
 serde_json = "1"
+# Reading waveforms (.ghw/.vcd/.fst) for the built-in viewer; the library behind Surfer.
+wellen = "0.25"
 open-nexys-fabric.workspace = true
 
 [target.'cfg(windows)'.dependencies.windows-sys]
@@ -34,3 +36,6 @@ features = [
 
 [dev-dependencies]
 tempfile = "3"
+
+[lints]
+workspace = true

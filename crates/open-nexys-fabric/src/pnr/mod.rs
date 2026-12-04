@@ -1163,7 +1163,7 @@ fn self_check(
                     seed ^= seed >> 7;
                     seed ^= seed << 17;
                     // Mostly-low inputs so that resets/enables do not dominate.
-                    seed % 8 == 0
+                    seed.is_multiple_of(8)
                 })
                 .collect()
         })

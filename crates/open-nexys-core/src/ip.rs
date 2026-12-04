@@ -247,7 +247,7 @@ impl MemSpec {
 }
 
 fn literal(v: u64, width: u32) -> String {
-    if width % 4 == 0 {
+    if width.is_multiple_of(4) {
         format!("x\"{:0w$X}\"", v, w = (width / 4) as usize)
     } else {
         format!("\"{:0w$b}\"", v, w = width as usize)
@@ -329,7 +329,7 @@ pub fn read_init(file_name: &str, bytes: &[u8], width: u32) -> Result<Vec<u64>, 
     let err = |line: usize, msg: String| IpError::Init { file: file_name.to_string(), line, msg };
     if lower.ends_with(".bin") {
         let wb = width.div_ceil(8) as usize;
-        if bytes.len() % wb != 0 {
+        if !bytes.len().is_multiple_of(wb) {
             return Err(err(0, format!("size is not a multiple of {wb} bytes")));
         }
         return Ok(bytes.chunks(wb).map(|c| c.iter().fold(0u64, |a, &b| a << 8 | b as u64)).collect());
