@@ -3,9 +3,9 @@ resolver = "2"
 members = ["crates/open-nexys-core", "crates/open-nexys-cli", "crates/open-nexys-gui", "crates/open-nexys-fabric"]
 
 [workspace.package]
-version = "0.7.2"
+version = "0.7.3"
 edition = "2021"
-license = "MIT"
+license = "AGPL-3.0-only"
 repository = "https://github.com/Brun0-V/open-nexys"
 rust-version = "1.90"
 

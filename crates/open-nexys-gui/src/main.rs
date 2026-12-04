@@ -13,6 +13,7 @@ use open_nexys_core::sim::{self, SimOutcome};
 use open_nexys_core::{flash, program, CancelToken, Device, Severity};
 use serde::{Deserialize, Serialize};
 
+mod emulator;
 mod layout;
 mod rtl;
 mod wave;
@@ -199,6 +200,8 @@ struct App {
     rtl_view: Option<rtl::RtlView>,
     /// The waveform window (kept when closed, so reopening shows the same signals).
     wave_view: Option<wave::WaveView>,
+    /// The board emulator window.
+    emulator_view: Option<emulator::EmulatorView>,
 }
 
 impl App {
@@ -215,6 +218,7 @@ impl App {
             layout_view: None,
             rtl_view: None,
             wave_view: None,
+            emulator_view: None,
             project: Project::new(cwd),
             project_path: None,
             analysis: Analysis::default(),
@@ -280,6 +284,7 @@ impl App {
         self.layout_view = None;
         self.rtl_view = None;
         self.wave_view = None;
+        self.emulator_view = None;
         self.changed();
         self.probe();
     }
@@ -758,7 +763,7 @@ impl App {
         });
     }
 
-    fn poll_build(&mut self) {
+    fn poll_build(&mut self, ctx: &egui::Context) {
         let Some(run) = &mut self.running else { return };
         let mut done = None;
         let mut rtl_done = None;
@@ -821,6 +826,10 @@ impl App {
                     // An open layout window follows the new build (or closes if there is none).
                     if self.layout_view.is_some() {
                         self.layout_view = o.layout.as_deref().and_then(|p| layout::LayoutView::load(p).ok());
+                    }
+                    // So does an open emulator: it runs the new bitstream from the start.
+                    if self.emulator_view.is_some() {
+                        self.emulator_view = Some(emulator::EmulatorView::start(&o.bitstream, ctx));
                     }
                     Outcome::Success(o, secs)
                 }
@@ -1320,6 +1329,19 @@ impl App {
             if ui.add_enabled(have_bit && idle, egui::Button::new("Save .mcs…")).clicked() {
                 self.save_mcs();
             }
+            if ui
+                .add_enabled(have_bit, egui::Button::new("Emulate board"))
+                .on_hover_text(if have_bit {
+                    "Run the bitstream on a simulated Nexys 2: flip its switches, press its buttons, watch its LEDs and display"
+                } else {
+                    tip
+                })
+                .clicked()
+            {
+                if let Some(bit) = self.current_bitstream() {
+                    self.emulator_view = Some(emulator::EmulatorView::start(&bit, ctx));
+                }
+            }
             if let Some(p) = &self.programming {
                 if ui.button("Cancel").clicked() {
                     p.cancel.cancel();
@@ -1506,7 +1528,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_build();
+        self.poll_build(ctx);
         self.poll_program(ctx);
         if self.unpacking.as_ref().is_some_and(|rx| rx.try_recv().is_ok()) {
             self.unpacking = None;
@@ -1591,6 +1613,12 @@ impl eframe::App for App {
         }
         if let Some(v) = self.wave_view.as_mut().filter(|v| v.open) {
             v.show(ctx);
+        }
+        if let Some(v) = &mut self.emulator_view {
+            v.show(ctx);
+            if !v.open {
+                self.emulator_view = None;
+            }
         }
         self.unsaved_dialog(ctx);
         self.password_dialog(ctx);

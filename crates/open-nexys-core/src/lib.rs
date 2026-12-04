@@ -10,6 +10,7 @@ pub mod backend;
 pub mod check;
 pub mod device;
 pub mod diagnostics;
+pub mod emulate;
 pub mod flash;
 pub mod ip;
 pub mod layout;

@@ -11,4 +11,4 @@ mapping and fixes by Sune Mai, as shipped in Andy Ross's `nexys2prog`, unmodifie
   Nexys 2 pins in `hw_nexys.c`; the binary is `nexys2prog/trunk/usb_jtag.hex`)
 - Project: http://ixo-jtag.sourceforge.net/
 - License: GNU GPL version 2 or later, see `COPYING-usb_jtag.txt`. It runs on the board's
-  USB chip as a separate program; the rest of Open Nexys stays under the MIT license.
+  USB chip as a separate program; the rest of Open Nexys is under the AGPL-3.0.

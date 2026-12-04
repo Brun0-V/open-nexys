@@ -107,6 +107,8 @@ enum Cmd {
     Info { bitfile: PathBuf },
     /// Load a bitstream into the board over USB (FPGA, or Platform Flash with --flash)
     Program(ProgramArgs),
+    /// Run a bitstream on a simulated Nexys 2 and show its LEDs and display
+    Emulate(EmulateArgs),
     /// Make a Platform Flash image (.mcs) from a .bit file
     Mcs {
         bitfile: PathBuf,
@@ -157,6 +159,52 @@ struct ProgramArgs {
     /// Project file used to find the bitstream when none is given
     #[arg(long)]
     project: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct EmulateArgs {
+    /// Bitstream (default: the project's build output)
+    bitfile: Option<PathBuf>,
+    /// Simulated time to run, e.g. 20ms, 1s, 500us
+    #[arg(short, long, default_value = "100ms", value_parser = parse_duration)]
+    time: f64,
+    /// Switches SW7..SW0 as a number, e.g. 0xA5 or 0b1010_0101
+    #[arg(long, default_value = "0", value_parser = parse_u8)]
+    sw: u8,
+    /// Buttons held down the whole time (0-3; repeat or separate with commas)
+    #[arg(long, value_delimiter = ',', value_parser = clap::value_parser!(u8).range(0..4))]
+    btn: Vec<u8>,
+    /// Project file used to find the bitstream when none is given
+    #[arg(long)]
+    project: Option<PathBuf>,
+}
+
+/// `20ms` -> 0.02 (seconds); `ns`, `us`, `ms`, `s`.
+fn parse_duration(s: &str) -> Result<f64, String> {
+    let t = s.trim();
+    let split = t.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(t.len());
+    let (num, unit) = t.split_at(split);
+    let v: f64 = num.trim().parse().map_err(|_| format!("not a time: {s} (e.g. 20ms, 1s)"))?;
+    let scale = match unit.trim() {
+        "ns" => 1e-9,
+        "us" | "µs" => 1e-6,
+        "ms" => 1e-3,
+        "s" | "" => 1.0,
+        u => return Err(format!("unknown time unit {u} (ns, us, ms, s)")),
+    };
+    Ok(v * scale)
+}
+
+fn parse_u8(s: &str) -> Result<u8, String> {
+    let t = s.replace('_', "");
+    let r = if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        u8::from_str_radix(h, 16)
+    } else if let Some(b) = t.strip_prefix("0b").or_else(|| t.strip_prefix("0B")) {
+        u8::from_str_radix(b, 2)
+    } else {
+        t.parse()
+    };
+    r.map_err(|e| format!("{s}: {e}"))
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -359,6 +407,7 @@ fn main() -> ExitCode {
         Cmd::Init { dir, top, force } => cmd_init(&dir, top, force),
         Cmd::Info { bitfile } => cmd_info(&bitfile),
         Cmd::Program(args) => cmd_program(args),
+        Cmd::Emulate(args) => cmd_emulate(args),
         Cmd::Mcs { bitfile, output, keep_startup_clock } => cmd_mcs(&bitfile, output, keep_startup_clock),
         Cmd::Ip(ip) => cmd_ip(ip),
         Cmd::Driver(d) => cmd_driver(d),
@@ -941,59 +990,116 @@ fn plural(n: usize) -> &'static str {
     }
 }
 
+/// The bitstream of the project (`--project`, or the one in the current directory): its
+/// top entity's build output, or the build folder's only `.bit`.
+fn project_bitfile(project: &Option<PathBuf>) -> Result<PathBuf, String> {
+    let input = InputArgs {
+        project: project.clone(),
+        sources: Vec::new(),
+        ucf: None,
+        top: None,
+        board: None,
+        speed: None,
+        allow_unmatched_constraints: false,
+    };
+    let project = load_project(&input)?;
+    let analysis = project.analyze();
+    match analysis.top {
+        Some(top) => {
+            let bit = project.output_bit(&top);
+            if !bit.is_file() {
+                return Err(format!("{} does not exist yet; run `open-nexys build` first", bit.display()));
+            }
+            Ok(bit)
+        }
+        // No top entity to name the file after: the build folder's only bitstream.
+        None => {
+            let mut bits: Vec<PathBuf> = std::fs::read_dir(project.work_dir())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("bit")))
+                .collect();
+            if let Some(out) = project.build.output.as_ref().map(|o| project.root.join(o)) {
+                if out.is_file() && !bits.contains(&out) {
+                    bits.push(out);
+                }
+            }
+            match bits.len() {
+                1 => Ok(bits.remove(0)),
+                0 => Err(
+                    "cannot tell which bitstream to load and the build folder has none; pass the .bit file"
+                        .into(),
+                ),
+                _ => Err(format!(
+                    "cannot tell which bitstream to load ({} found in {}); pass the .bit file",
+                    bits.len(),
+                    project.work_dir().display()
+                )),
+            }
+        }
+    }
+}
+
+fn cmd_emulate(args: EmulateArgs) -> Result<ExitCode, String> {
+    use open_nexys_core::emulate::{digit_char, Emulator, Inputs, CLOCK_HZ};
+    let bit = match args.bitfile {
+        Some(b) => b,
+        None => project_bitfile(&args.project)?,
+    };
+    let mut emu = Emulator::load(&bit)?;
+    let buttons = args.btn.iter().fold(0u8, |a, &b| a | 1 << b);
+    let cycles = (args.time * CLOCK_HZ as f64).round().max(1.0) as u64;
+    let started = std::time::Instant::now();
+    // The last 20 ms is what the eye would see: earlier windows only advance the design.
+    let window = cycles.min(CLOCK_HZ / 50);
+    let inputs = Inputs { switches: args.sw, buttons };
+    emu.run(cycles - window, inputs);
+    let f = emu.run(window, inputs);
+    let secs = started.elapsed().as_secs_f64();
+    let display: String = f.digits.iter().rev().map(|d| d.as_ref().map(digit_char).unwrap_or(' ')).collect();
+    if json_mode() {
+        emit(serde_json::json!({
+            "event": "emulate", "bitfile": bit, "board": emu.board.name, "seconds": emu.seconds(),
+            "leds": f.leds, "display": display, "unmodeled_pins": emu.unmodeled,
+        }));
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "{}: {:.6} s simulated in {secs:.1} s ({:.2} M cycles/s)",
+        emu.board.name,
+        emu.seconds(),
+        cycles as f64 / secs / 1e6
+    );
+    let leds: Vec<String> = (0..8)
+        .rev()
+        .map(|i| match f.leds[i] {
+            b if b >= 0.99 => "●".to_string(),
+            b if b <= 0.01 => "○".to_string(),
+            b => format!("{:.0}%", b * 100.0),
+        })
+        .collect();
+    println!("LD7..LD0  {}", leds.join(" "));
+    if f.digits.iter().any(Option::is_some) {
+        let dps: String =
+            f.digits.iter().rev().map(|d| if d.is_some_and(|d| d.dp >= 0.5) { '.' } else { ' ' }).collect();
+        println!(
+            "display   [{display}]{}",
+            if dps.trim().is_empty() { String::new() } else { format!(" dp [{dps}]") }
+        );
+    }
+    if !emu.unmodeled.is_empty() {
+        println!("note: the design also reads {} (held at 0)", emu.unmodeled.join(", "));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_program(args: ProgramArgs) -> Result<ExitCode, String> {
     use open_nexys_core::program::{self, ProgramOptions, Target, ToolKind};
     let bit = match args.bitfile {
         Some(b) => b,
-        None => {
-            let input = InputArgs {
-                project: args.project.clone(),
-                sources: Vec::new(),
-                ucf: None,
-                top: None,
-                board: None,
-                speed: None,
-                allow_unmatched_constraints: false,
-            };
-            let project = load_project(&input)?;
-            let analysis = project.analyze();
-            match analysis.top {
-                Some(top) => {
-                    let bit = project.output_bit(&top);
-                    if !bit.is_file() {
-                        return Err(format!(
-                            "{} does not exist yet; run `open-nexys build` first",
-                            bit.display()
-                        ));
-                    }
-                    bit
-                }
-                // No top entity to name the file after: the build folder's only bitstream.
-                None => {
-                    let mut bits: Vec<PathBuf> = std::fs::read_dir(project.work_dir())
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .map(|e| e.path())
-                        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("bit")))
-                        .collect();
-                    if let Some(out) = project.build.output.as_ref().map(|o| project.root.join(o)) {
-                        if out.is_file() && !bits.contains(&out) {
-                            bits.push(out);
-                        }
-                    }
-                    match bits.len() {
-                        1 => bits.remove(0),
-                        0 => return Err("cannot tell which bitstream to load and the build folder has none; pass the .bit file".into()),
-                        _ => return Err(format!(
-                            "cannot tell which bitstream to load ({} found in {}); pass the .bit file",
-                            bits.len(),
-                            project.work_dir().display()
-                        )),
-                    }
-                }
-            }
-        }
+        None => project_bitfile(&args.project)?,
     };
     let opts = ProgramOptions {
         tool: args.tool.map(|t| match t {

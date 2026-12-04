@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.3: board emulator, AGPL-3.0
+
+Released together with `open-nexys` 0.7.3. The extension itself is unchanged.
+
+`open-nexys` 0.7.3 adds a board emulator and changes the license:
+
+- *Emulate board* runs the built `.bit` on a drawing of the Nexys 2: click the switches,
+  hold the buttons (right-click keeps one pressed), and watch the LEDs and the 4-digit
+  display light up as the design drives them. The power switch restarts the design. It
+  reads the bitstream itself, so no `.ucf` is needed, and it tells the 500K from the 1200K.
+- `open-nexys emulate [BIT] -t 1s --sw 0xA5 --btn 0` does the same from the command line
+  and prints the LEDs and the display (`--json` too).
+- It runs well below real time (a few percent of 50 MHz on a slow PC), models one clock
+  (no DCM outputs), and holds pins it does not model (Pmods, FX2) at 0.
+- Open Nexys is now under the GNU AGPL-3.0, so that it can use code from
+  [Silinx](https://github.com/pmnmalo/Silinx) (the board drawing). Releases up to 0.7.2
+  stay under MIT. This extension stays under MIT.
+
 ## 0.7.2: built-in waveform viewer
 
 Released together with `open-nexys` 0.7.2. The extension itself is unchanged.

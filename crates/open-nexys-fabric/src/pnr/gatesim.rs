@@ -889,6 +889,81 @@ impl Circuit {
 /// Called before every clock edge with (cycle, outputs, flip-flop probes).
 pub type Sampler<'a> = dyn FnMut(usize, &[Out3], &[bool]) + 'a;
 
+/// A running simulation of a [`Circuit`]: set `ins`, call [`Circuit::step`], read `outs`.
+pub struct Session {
+    st: SimState,
+    next: Vec<bool>,
+    sched: Sched,
+    /// Nodes to evaluate, by level; `queued` keeps each in at most once.
+    buckets: Vec<Vec<u32>>,
+    queued: Vec<bool>,
+    /// The lowest and highest levels with scheduled nodes.
+    low: usize,
+    high: usize,
+    /// The inputs the logic last settled with.
+    applied: Vec<bool>,
+    /// Nothing evaluated yet: the first [`Circuit::eval`] settles every node.
+    fresh: bool,
+    /// Flip-flops to clock at the next edge (all of them at the first).
+    ff_dirty: Vec<u32>,
+    ff_queued: Vec<bool>,
+    all_ffs: bool,
+    /// Input pad values, in the order of [`Circuit::inputs`].
+    pub ins: Vec<bool>,
+    /// Output pad values before the last clock edge, in the order of [`Circuit::outputs`].
+    pub outs: Vec<Out3>,
+    /// Flip-flop probe values before the last clock edge.
+    pub probes: Vec<bool>,
+}
+
+impl Session {
+    fn schedule(&mut self, n: u32) {
+        if !std::mem::replace(&mut self.queued[n as usize], true) {
+            let l = self.sched.level[n as usize] as usize;
+            self.buckets[l].push(n);
+            self.low = self.low.min(l);
+            self.high = self.high.max(l);
+        }
+    }
+
+    /// Schedule what reads node `n`, which just changed: its combinational readers, and
+    /// the flip-flops it feeds for the next edge.
+    fn schedule_readers(&mut self, n: u32) {
+        let (a, b) = (self.sched.fan_start[n as usize], self.sched.fan_start[n as usize + 1]);
+        for j in a..b {
+            let r = self.sched.fan[j as usize];
+            self.schedule(r);
+        }
+        let (a, b) = (self.sched.ff_fan_start[n as usize], self.sched.ff_fan_start[n as usize + 1]);
+        for j in a..b {
+            let f = self.sched.ff_fan[j as usize];
+            if !std::mem::replace(&mut self.ff_queued[f as usize], true) {
+                self.ff_dirty.push(f);
+            }
+        }
+    }
+}
+
+/// What the event-driven evaluation needs, derived once from the circuit.
+struct Sched {
+    /// Topological depth of each combinational node (sources: 0).
+    level: Vec<u32>,
+    /// Combinational readers of node `n`: `fan[fan_start[n]..fan_start[n + 1]]`.
+    fan_start: Vec<u32>,
+    fan: Vec<u32>,
+    /// Nodes that read state outside the node values (shift registers, LUT RAM, block RAM
+    /// and multiplier outputs): evaluated every cycle.
+    always: Vec<u32>,
+    /// Per input: the nodes that read it directly (its `Input` node, bidirectional pads).
+    readers: Vec<Vec<u32>>,
+    /// The inputs something reads.
+    read_inputs: Vec<usize>,
+    /// Flip-flops (indexes into `Circuit::ffs`) reading node `n`:
+    /// `ff_fan[ff_fan_start[n]..ff_fan_start[n + 1]]`.
+    ff_fan_start: Vec<u32>,
+    ff_fan: Vec<u32>,
+}
+
 /// Mutable simulation state.
 struct SimState {
     v: Vec<bool>,
@@ -1011,8 +1086,18 @@ impl Circuit {
         b.push(Node::Const(true));
         let mut outs = Vec::new();
         for (name, bel) in outputs {
-            if b.rd.enum_val(*bel, "MUX_O") != "O1" {
-                return Err(format!("output `{name}`: only unregistered IOB outputs are supported"));
+            match b.rd.enum_val(*bel, "MUX_O").as_str() {
+                "O1" => {}
+                // A pad the design does not drive (unused, or an input): always Z.
+                "" | "NONE" => {
+                    outs.push((name.clone(), b.k0, Some(b.k1)));
+                    continue;
+                }
+                v => {
+                    return Err(format!(
+                        "output `{name}`: only unregistered IOB outputs are supported (MUX_O {v})"
+                    ));
+                }
             }
             let o = b.pin(*bel, "O1")?;
             let t = match b.rd.enum_val(*bel, "MUX_T").as_str() {
@@ -1115,6 +1200,12 @@ impl Circuit {
         (self.nodes.len(), self.ffs.len())
     }
 
+    /// Whether the logic reads input `i` (an input given to [`Circuit::extract`] that the
+    /// design does not use is never read).
+    pub fn reads_input(&self, i: usize) -> bool {
+        self.nodes.iter().any(|n| matches!(n, Node::Input(k) | Node::Pad { input: k, .. } if *k == i))
+    }
+
     pub fn output_names(&self) -> Vec<String> {
         self.outputs.iter().map(|o| o.0.clone()).collect()
     }
@@ -1137,6 +1228,18 @@ impl Circuit {
 
     /// Run with three-valued outputs and flip-flop probe values.
     pub fn run_full(&self, cycles: usize, stim: &mut dyn FnMut(usize, &mut [bool]), sample: &mut Sampler) {
+        let mut s = self.session();
+        for cyc in 0..cycles {
+            stim(cyc, &mut s.ins);
+            self.eval(&mut s);
+            sample(cyc, &s.outs, &s.probes);
+            self.edge(&mut s);
+        }
+    }
+
+    /// A fresh simulation (flip-flops, RAMs and shift registers at their initial values),
+    /// to be driven one cycle at a time with [`Circuit::step`].
+    pub fn session(&self) -> Session {
         let mut st = SimState {
             v: vec![false; self.nodes.len()],
             srl: self
@@ -1155,87 +1258,282 @@ impl Circuit {
                 st.v[f as usize] = init;
             }
         }
-        let mut ins = vec![false; self.inputs.len()];
-        let mut outs = vec![Out3::Zero; self.outputs.len()];
-        let mut probes = vec![false; self.probes.len()];
-        let mut next = vec![false; self.ffs.len()];
-        let get = |v: &[bool], r: Ref| v[r.node as usize] ^ r.inv;
-        for cyc in 0..cycles {
-            stim(cyc, &mut ins);
-            for &n in &self.order {
-                let v = &st.v;
-                let val = match &self.nodes[n as usize] {
-                    Node::Input(i) => ins[*i],
-                    Node::Lut { table, ins: pins } => {
-                        let idx = word(v, pins) as usize;
-                        (table >> idx) & 1 == 1
-                    }
-                    Node::Mux { sel, a, b, .. } => {
-                        if get(v, *sel) {
-                            get(v, *a)
-                        } else {
-                            get(v, *b)
-                        }
-                    }
-                    Node::Srl { addr, .. } => {
-                        let idx = word(v, addr) as usize;
-                        (st.srl[&n] >> idx) & 1 == 1
-                    }
-                    Node::Ram { mem, addr } => {
-                        let idx = word(v, addr) as usize;
-                        (st.mem[*mem] >> idx) & 1 == 1
-                    }
-                    Node::Xor(a, b) => get(v, *a) ^ get(v, *b),
-                    Node::And(a, b) => get(v, *a) & get(v, *b),
-                    Node::Wire { src, .. } => get(v, *src),
-                    Node::Pad { input, o, t } => {
-                        if get(v, *t) {
-                            ins[*input]
-                        } else {
-                            get(v, *o)
-                        }
-                    }
-                    Node::BramOut { bram, port, bit } => {
-                        let w = &st.bram_out[*bram][*port];
-                        w[*bit]
-                    }
-                    Node::MultOut { mult, bit } => {
-                        let m = &self.mults[*mult];
-                        let (ra, rb, rp) = st.mult_regs[*mult];
-                        let p = if m.preg {
-                            rp
-                        } else {
-                            let a = if m.areg { ra } else { sext18(word(v, &m.a)) };
-                            let b = if m.breg { rb } else { sext18(word(v, &m.b)) };
-                            a * b
-                        };
-                        (p >> bit) & 1 == 1
-                    }
-                    Node::Const(c) => *c,
-                    Node::Ff { .. } | Node::Pending => continue,
-                };
-                st.v[n as usize] = val;
-            }
-            for (o, (_, r, t)) in outs.iter_mut().zip(&self.outputs) {
-                *o = match t {
-                    Some(t) if get(&st.v, *t) => Out3::Z,
-                    _ => Out3::from_bool(get(&st.v, *r)),
-                };
-            }
-            for (p, r) in probes.iter_mut().zip(&self.probes) {
-                *p = get(&st.v, *r);
-            }
-            sample(cyc, &outs, &probes);
-            self.clock_edge(&mut st, &mut next);
+        let sched = self.sched();
+        Session {
+            st,
+            next: vec![false; self.ffs.len()],
+            buckets: vec![Vec::new(); sched.level.iter().copied().max().unwrap_or(0) as usize + 1],
+            queued: vec![false; self.nodes.len()],
+            low: usize::MAX,
+            high: 0,
+            applied: vec![false; self.inputs.len()],
+            fresh: true,
+            ff_dirty: Vec::new(),
+            ff_queued: vec![false; self.ffs.len()],
+            all_ffs: true,
+            sched,
+            ins: vec![false; self.inputs.len()],
+            outs: vec![Out3::Zero; self.outputs.len()],
+            probes: vec![false; self.probes.len()],
         }
     }
 
-    fn clock_edge(&self, st: &mut SimState, next: &mut [bool]) {
+    /// One clock cycle: settle the logic from `s.ins` (outputs and probes are then the values
+    /// just before the edge), then clock every flip-flop and memory.
+    pub fn step(&self, s: &mut Session) {
+        self.eval(s);
+        self.edge(s);
+    }
+
+    /// The clock edge: flip-flops and memories take their next values, and the readers of
+    /// every flip-flop that changed are scheduled.
+    ///
+    /// A flip-flop whose inputs have not changed since the last edge keeps its value (its
+    /// next value is either a constant of those inputs or its own), so only the flip-flops
+    /// reading a node that changed are clocked.
+    fn edge(&self, s: &mut Session) {
+        let mut dirty = std::mem::take(&mut s.ff_dirty);
+        if s.all_ffs {
+            s.all_ffs = false;
+            dirty.clear();
+            dirty.extend(0..self.ffs.len() as u32);
+        }
+        self.clock_edge(&mut s.st, &mut s.next, &dirty);
+        for &j in &dirty {
+            s.ff_queued[j as usize] = false;
+        }
+        for &j in &dirty {
+            let f = self.ffs[j as usize];
+            let val = s.next[j as usize];
+            if s.st.v[f as usize] != val {
+                s.st.v[f as usize] = val;
+                s.schedule_readers(f);
+            }
+        }
+        dirty.clear();
+        // Flip-flops reading flip-flops that just changed were queued in `s.ff_dirty`.
+        if s.ff_dirty.is_empty() {
+            s.ff_dirty = dirty;
+        }
+    }
+
+    /// Combinational readers of each node, levels, and the nodes evaluated every cycle.
+    fn sched(&self) -> Sched {
+        let n = self.nodes.len();
+        let mut level = vec![0u32; n];
+        let mut count = vec![0u32; n + 1];
+        let mut always = Vec::new();
+        let mut readers = vec![Vec::new(); self.inputs.len()];
+        let comb = |x: &Node| !matches!(x, Node::Ff { .. } | Node::Pending);
+        for &i in &self.order {
+            let node = &self.nodes[i as usize];
+            if !comb(node) {
+                continue;
+            }
+            let deps = self.deps(node);
+            level[i as usize] = 1 + deps.iter().map(|&d| level[d as usize]).max().unwrap_or(0);
+            for &d in &deps {
+                count[d as usize] += 1;
+            }
+            match node {
+                Node::Srl { .. } | Node::Ram { .. } | Node::BramOut { .. } | Node::MultOut { .. } => {
+                    always.push(i)
+                }
+                Node::Input(k) | Node::Pad { input: k, .. } => readers[*k].push(i),
+                _ => {}
+            }
+        }
+        let mut fan_start = vec![0u32; n + 1];
+        for i in 0..n {
+            fan_start[i + 1] = fan_start[i] + count[i];
+        }
+        let mut fill = fan_start.clone();
+        let mut fan = vec![0u32; fan_start[n] as usize];
+        for &i in &self.order {
+            if comb(&self.nodes[i as usize]) {
+                for d in self.deps(&self.nodes[i as usize]) {
+                    fan[fill[d as usize] as usize] = i;
+                    fill[d as usize] += 1;
+                }
+            }
+        }
+        let mut ff_count = vec![0u32; n + 1];
+        let ff_deps = |f: u32| match self.nodes[f as usize] {
+            Node::Ff { d, ce, sr, rev, .. } => vec![d.node, ce.node, sr.node, rev.node],
+            _ => Vec::new(),
+        };
+        for &f in &self.ffs {
+            for d in ff_deps(f) {
+                ff_count[d as usize] += 1;
+            }
+        }
+        let mut ff_fan_start = vec![0u32; n + 1];
+        for i in 0..n {
+            ff_fan_start[i + 1] = ff_fan_start[i] + ff_count[i];
+        }
+        let mut fill = ff_fan_start.clone();
+        let mut ff_fan = vec![0u32; ff_fan_start[n] as usize];
+        for (j, &f) in self.ffs.iter().enumerate() {
+            for d in ff_deps(f) {
+                ff_fan[fill[d as usize] as usize] = j as u32;
+                fill[d as usize] += 1;
+            }
+        }
+        let read_inputs = (0..readers.len()).filter(|&k| !readers[k].is_empty()).collect();
+        Sched { level, fan_start, fan, always, readers, read_inputs, ff_fan_start, ff_fan }
+    }
+
+    /// Nodes whose values `node` reads (as in the topological sort).
+    fn deps(&self, node: &Node) -> Vec<u32> {
+        match node {
+            Node::Lut { ins, .. } => ins.iter().map(|r| r.node).collect(),
+            Node::Srl { addr, .. } | Node::Ram { addr, .. } => addr.iter().map(|r| r.node).collect(),
+            Node::Mux { sel, a, b, .. } => vec![sel.node, a.node, b.node],
+            Node::Xor(a, b) | Node::And(a, b) => vec![a.node, b.node],
+            Node::Wire { src, .. } => vec![src.node],
+            Node::Pad { o, t, .. } => vec![o.node, t.node],
+            Node::MultOut { mult, .. } => {
+                let m = &self.mults[*mult];
+                let mut d = Vec::new();
+                if !m.preg {
+                    if !m.areg {
+                        d.extend(m.a.iter().map(|r| r.node));
+                    }
+                    if !m.breg {
+                        d.extend(m.b.iter().map(|r| r.node));
+                    }
+                }
+                d
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Settle the combinational logic and update `s.outs` / `s.probes`, without a clock edge.
+    /// Only the nodes whose inputs changed since the last call are evaluated again.
+    pub fn eval(&self, s: &mut Session) {
         let get = |v: &[bool], r: Ref| v[r.node as usize] ^ r.inv;
-        for (slot, &f) in next.iter_mut().zip(&self.ffs) {
+        if s.fresh {
+            s.fresh = false;
+            s.applied.copy_from_slice(&s.ins);
+            for &n in &self.order {
+                if let Some(val) = self.node_value(n, &s.st, &s.ins) {
+                    s.st.v[n as usize] = val;
+                }
+            }
+        } else {
+            for i in 0..s.sched.read_inputs.len() {
+                let k = s.sched.read_inputs[i];
+                if s.ins[k] != s.applied[k] {
+                    s.applied[k] = s.ins[k];
+                    for j in 0..s.sched.readers[k].len() {
+                        let n = s.sched.readers[k][j];
+                        s.schedule(n);
+                    }
+                }
+            }
+            for j in 0..s.sched.always.len() {
+                let n = s.sched.always[j];
+                s.schedule(n);
+            }
+            // Readers sit on higher levels than what they read: one pass, low to high.
+            let mut lvl = s.low;
+            while lvl <= s.high {
+                if s.buckets[lvl].is_empty() {
+                    lvl += 1;
+                    continue;
+                }
+                let mut bucket = std::mem::take(&mut s.buckets[lvl]);
+                for &n in &bucket {
+                    s.queued[n as usize] = false;
+                    let Some(val) = self.node_value(n, &s.st, &s.ins) else { continue };
+                    if s.st.v[n as usize] != val {
+                        s.st.v[n as usize] = val;
+                        s.schedule_readers(n);
+                    }
+                }
+                bucket.clear();
+                s.buckets[lvl] = bucket;
+                lvl += 1;
+            }
+            (s.low, s.high) = (usize::MAX, 0);
+        }
+        for (o, (_, r, t)) in s.outs.iter_mut().zip(&self.outputs) {
+            *o = match t {
+                Some(t) if get(&s.st.v, *t) => Out3::Z,
+                _ => Out3::from_bool(get(&s.st.v, *r)),
+            };
+        }
+        for (p, r) in s.probes.iter_mut().zip(&self.probes) {
+            *p = get(&s.st.v, *r);
+        }
+    }
+
+    /// The value of combinational node `n` from the current state (`None`: a flip-flop).
+    fn node_value(&self, n: u32, st: &SimState, ins: &[bool]) -> Option<bool> {
+        let get = |v: &[bool], r: Ref| v[r.node as usize] ^ r.inv;
+        let v = &st.v;
+        Some(match &self.nodes[n as usize] {
+            Node::Input(i) => ins[*i],
+            Node::Lut { table, ins: pins } => {
+                let idx = word(v, pins) as usize;
+                (table >> idx) & 1 == 1
+            }
+            Node::Mux { sel, a, b, .. } => {
+                if get(v, *sel) {
+                    get(v, *a)
+                } else {
+                    get(v, *b)
+                }
+            }
+            Node::Srl { addr, .. } => {
+                let idx = word(v, addr) as usize;
+                (st.srl[&n] >> idx) & 1 == 1
+            }
+            Node::Ram { mem, addr } => {
+                let idx = word(v, addr) as usize;
+                (st.mem[*mem] >> idx) & 1 == 1
+            }
+            Node::Xor(a, b) => get(v, *a) ^ get(v, *b),
+            Node::And(a, b) => get(v, *a) & get(v, *b),
+            Node::Wire { src, .. } => get(v, *src),
+            Node::Pad { input, o, t } => {
+                if get(v, *t) {
+                    ins[*input]
+                } else {
+                    get(v, *o)
+                }
+            }
+            Node::BramOut { bram, port, bit } => {
+                let w = &st.bram_out[*bram][*port];
+                w[*bit]
+            }
+            Node::MultOut { mult, bit } => {
+                let m = &self.mults[*mult];
+                let (ra, rb, rp) = st.mult_regs[*mult];
+                let p = if m.preg {
+                    rp
+                } else {
+                    let a = if m.areg { ra } else { sext18(word(v, &m.a)) };
+                    let b = if m.breg { rb } else { sext18(word(v, &m.b)) };
+                    a * b
+                };
+                (p >> bit) & 1 == 1
+            }
+            Node::Const(c) => *c,
+            Node::Ff { .. } | Node::Pending => return None,
+        })
+    }
+
+    /// The next values of flip-flops `ffs` (indexes into `self.ffs`), then the memories'
+    /// writes, all from the values before the edge.
+    fn clock_edge(&self, st: &mut SimState, next: &mut [bool], ffs: &[u32]) {
+        let get = |v: &[bool], r: Ref| v[r.node as usize] ^ r.inv;
+        for &j in ffs {
+            let f = self.ffs[j as usize];
             if let Node::Ff { d, ce, sr, rev, srval, .. } = self.nodes[f as usize] {
                 let cur = st.v[f as usize];
-                *slot = if get(&st.v, sr) {
+                next[j as usize] = if get(&st.v, sr) {
                     srval
                 } else if get(&st.v, rev) {
                     !srval
@@ -1342,9 +1640,6 @@ impl Circuit {
             let nb = if m.breg { reg(rb, b_now, m.ceb, m.rstb) } else { 0 };
             let np = if m.preg { reg(rp, a_q * b_q, m.cep, m.rstp) } else { 0 };
             st.mult_regs[mi] = (na, nb, np);
-        }
-        for (&f, &val) in self.ffs.iter().zip(next.iter()) {
-            st.v[f as usize] = val;
         }
     }
 }

@@ -12,7 +12,7 @@ Open Nexys offers several ways to build and program your designs:
 
 Before building, Open Nexys checks your design and pin constraints for common mistakes, such as invalid pin assignments, conflicting pins, or constraints that refer to ports that don't exist. Errors include file and line information, so you don't have to dig through the tools' output.
 
-Open Nexys is free and open source under the MIT license.
+Open Nexys is free and open source under the GNU Affero General Public License v3 (AGPL-3.0).
 
 ---
 
@@ -119,6 +119,8 @@ To simulate, add a testbench (an entity without ports) to the sources and click 
 A testbench's clock usually runs forever, so the simulation stops after the time in the box next to **⏵ Simulate** (1 ms unless you change it; `[sim] stop_time` in `nexys.toml`, `--stop-time` on the command line). If the run was cut off there, the result says so: checks later in the testbench never ran. Simulating seconds of a 50 MHz clock takes minutes and writes a waveform of hundreds of megabytes, so give counters and dividers a generic and set it small in the testbench, and stop the clock when the test is done so the run ends by itself.
 
 **RTL schematic** shows your design as you wrote it: the adders, comparators, multiplexers, registers and submodules, wired together, before they become LUTs and flip-flops. It needs no build (only the sources and a top entity). Click a box to follow its wires and see its parameters, double-click a submodule to open it, and type a name to find a signal. Clocks and signals used in many places are drawn as short named stubs instead of long wires.
+
+**Emulate board** runs the built bitstream on a drawing of the Nexys 2 (the board art is from [Silinx](https://github.com/pmnmalo/Silinx)): click a switch to flip it, hold a button with the mouse (right-click keeps it pressed) and watch the LEDs and the display. It reads the `.bit` itself, so it works with ISE bitstreams too. It runs slower than the real board (a few percent of 50 MHz), models a single clock, and holds the Pmod and FX2 pins at 0. `open-nexys emulate -t 1s --sw 0xA5 --btn 0` does the same on the command line.
 
 After a build with the open-source toolchain, **View layout** (or *View → Chip layout*) shows where each slice, block RAM and pin ended up on the chip and how the nets are routed between them. Type a name such as `led` to find a pin, cell or net; scroll to zoom and drag to move.
 
@@ -249,6 +251,8 @@ Found a problem? [Open an issue](https://github.com/Brun0-V/open-nexys/issues) a
 
 ## License
 
-Open Nexys is licensed under the MIT license.
+Open Nexys is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only); see [LICENSE](LICENSE).
+
+Versions up to and including 0.7.2 were released under the MIT license, and those releases stay available under it. Code contributed under the MIT license keeps its original notice: Copyright (c) 2026 Open Nexys contributors.
 
 The embedded Spartan-3 device database is derived from [Project Combine](https://codeberg.org/prjunnamed/prjcombine) (0BSD/Apache-2.0). Xilinx ISE is proprietary software from AMD and is not included.
