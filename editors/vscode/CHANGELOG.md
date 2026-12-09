@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0: board emulator peripherals
+
+Released together with `open-nexys` 0.8.0. The extension itself is unchanged.
+
 ## 0.7.5: board emulator runs the sources
 
 Released together with `open-nexys` 0.7.5. The extension itself is unchanged.

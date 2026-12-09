@@ -4,7 +4,8 @@
 //!
 //! Two functions:
 //! * `settle(v, mem, ctx) -> i64`: [`State::settle`] (0, or 1 when it does not settle);
-//! * `run(v, mem, saved, ctx, n, counts) -> i64`: [`State::run`] (-1 when it does not settle).
+//! * `run(v, mem, saved, ctx, n) -> i64`: [`State::run`], the cycles
+//!   run (fewer than `n` when the trace callback stopped it), -1 when it does not settle.
 
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{
@@ -15,7 +16,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{default_libcall_names, Linkage, Module};
 
-use crate::interp::State;
+use crate::interp::{State, TraceCb};
 use crate::program::*;
 
 const I64: types::Type = types::I64;
@@ -26,9 +27,20 @@ const LIMIT: i64 = 10_000;
 struct Ctx {
     changed: u64,
     seen: u64,
+    /// Keys changed since the main clock's last rising / falling edge.
+    acc_pos: u64,
+    acc_neg: u64,
+    /// Read only when the outputs change: the group counts, the trace masks, the callback.
+    counts: *mut u64,
+    tmask: *const u64,
+    cb: Option<TraceFn>,
+    user: *mut u8,
 }
 
-type RunFn = unsafe extern "C" fn(*mut u64, *mut u64, *mut u64, *mut Ctx, u64, *mut u64) -> i64;
+/// Called when a traced output bit changed: (user, cycle, the outputs) -> stop.
+pub type TraceFn = unsafe extern "C" fn(*mut u8, u64, *const u64) -> u64;
+
+type RunFn = unsafe extern "C" fn(*mut u64, *mut u64, *mut u64, *mut Ctx, u64) -> i64;
 
 pub struct Jit {
     // (Owns the code.)
@@ -44,6 +56,15 @@ extern "C" fn divmod(op: u64, x: u64, y: u64, signed: u64) -> u64 {
     let op = [Bin::Div, Bin::Mod, Bin::DivFloor, Bin::ModFloor][op as usize];
     let a = Arg { slot: 0, w: 64, signed: signed != 0 };
     crate::interp::bin(op, a, x, a, y, 64, 64)
+}
+
+/// Quiet registers ([`Ff::deps`]) at least, for skipping them to pay for keeping track of
+/// the keys changed since the last edge.
+const QUIET_MIN: usize = 4;
+
+/// Whether the main clock's edges skip the quiet registers.
+fn quiet(p: &Program) -> bool {
+    p.pos.ffs.iter().chain(&p.neg.ffs).filter(|f| f.deps != u64::MAX).count() >= QUIET_MIN
 }
 
 fn mem_flags() -> MemFlagsData {
@@ -62,6 +83,8 @@ struct Gen<'a, 'b> {
     p: &'a Program,
     ptrs: Ptrs,
     changed: Variable,
+    /// Keys changed since the main clock's last rising and falling edges.
+    acc: (Variable, Variable),
     divmod: FuncRef,
 }
 
@@ -121,8 +144,14 @@ impl Gen<'_, '_> {
 
     /// Write a state slot, marking the keys whose bits changed.
     fn write(&mut self, s: Slot, new: Value) {
+        self.write_marking(s, new, false)
+    }
+
+    /// `skip_hot`: not the hot keys' (the main clock's edge sets them all after).
+    fn write_marking(&mut self, s: Slot, new: Value, skip_hot: bool) {
         let p = self.p;
-        let marks = &p.marks[s as usize];
+        let marks: Vec<Mark> =
+            p.marks[s as usize].iter().filter(|m| !skip_hot || m.bit & !p.hot != 0).copied().collect();
         if marks.is_empty() {
             self.store(s, new);
             return;
@@ -131,7 +160,7 @@ impl Gen<'_, '_> {
         self.store(s, new);
         let d = self.b.ins().bxor(old, new);
         let mut acc = self.b.use_var(self.changed);
-        for m in marks {
+        for m in &marks {
             let t = self.b.ins().band_imm_s(d, m.mask as i64);
             let c = self.b.ins().icmp_imm_s(IntCC::NotEqual, t, 0);
             let bit = self.konst(m.bit);
@@ -399,11 +428,67 @@ impl Gen<'_, '_> {
         }
     }
 
-    /// One edge of a domain (as [`State::fire`]).
-    fn fire(&mut self, dom: &Domain, pre: Option<(Slot, u64)>) {
+    /// One edge of a domain (as [`State::fire`]). `main`: the main clock's, with the keys
+    /// changed since its last edge in this variable: the quiet registers are skipped, the
+    /// hot keys not marked (all set after).
+    fn fire(&mut self, dom: &Domain, pre: Option<(Slot, u64)>, main: Option<Variable>) {
+        // The quiet registers, by the keys they depend on: computed and written only when
+        // one of those changed.
+        let mut conds: Vec<(u64, Value)> = vec![];
+        let mut cond_of = vec![None; dom.ffs.len()];
+        if let Some(acc) = main.filter(|_| quiet(self.p)) {
+            let a = self.b.use_var(acc);
+            for (k, ff) in dom.ffs.iter().enumerate() {
+                if ff.deps == u64::MAX {
+                    continue;
+                }
+                let c = match conds.iter().position(|(d, _)| *d == ff.deps) {
+                    Some(c) => c,
+                    None => {
+                        let t = self.b.ins().band_imm_s(a, ff.deps as i64);
+                        conds.push((ff.deps, t));
+                        conds.len() - 1
+                    }
+                };
+                cond_of[k] = Some(c);
+            }
+            let z = self.konst(0);
+            self.b.def_var(acc, z);
+        }
+        // Their next values in variables, defined in their condition's block (0 else, unused).
+        let mut quiet_next: Vec<Option<Variable>> = vec![None; dom.ffs.len()];
+        for (c, &(_, t)) in conds.iter().enumerate() {
+            let body = self.b.create_block();
+            let skip = self.b.create_block();
+            let join = self.b.create_block();
+            let vars: Vec<(usize, Variable)> = (0..dom.ffs.len())
+                .filter(|&k| cond_of[k] == Some(c))
+                .map(|k| (k, self.b.declare_var(I64)))
+                .collect();
+            self.b.ins().brif(t, body, &[], skip, &[]);
+            self.b.switch_to_block(skip);
+            let z = self.konst(0);
+            for &(_, v) in &vars {
+                self.b.def_var(v, z);
+            }
+            self.b.ins().jump(join, &[]);
+            self.b.switch_to_block(body);
+            for &(k, v) in &vars {
+                let n = self.next_ff(&dom.ffs[k]);
+                self.b.def_var(v, n);
+            }
+            self.b.ins().jump(join, &[]);
+            self.b.switch_to_block(join);
+            for (k, v) in vars {
+                quiet_next[k] = Some(v);
+            }
+        }
         let mut next = vec![];
-        for ff in &dom.ffs {
-            let n = self.next_ff(ff);
+        for (k, ff) in dom.ffs.iter().enumerate() {
+            let n = match quiet_next[k] {
+                Some(_) => self.konst(0),
+                None => self.next_ff(ff),
+            };
             next.push(n);
         }
         for rd in &dom.rds {
@@ -448,17 +533,34 @@ impl Gen<'_, '_> {
             let e = self.load(wr.en);
             writes.push((wr.mem, a, d, e));
         }
+        let skip_hot = main.is_some();
         if let Some((s, val)) = pre {
             let v = self.konst(val);
-            self.write(s, v);
+            self.write_marking(s, v, skip_hot);
         }
         let mut k = 0;
-        for ff in &dom.ffs {
-            self.write(ff.q, next[k]);
+        for (j, ff) in dom.ffs.iter().enumerate() {
+            if quiet_next[j].is_none() {
+                self.write_marking(ff.q, next[k], skip_hot);
+            }
             k += 1;
         }
+        for (c, &(_, t)) in conds.iter().enumerate() {
+            let body = self.b.create_block();
+            let join = self.b.create_block();
+            self.b.ins().brif(t, body, &[], join, &[]);
+            self.b.switch_to_block(body);
+            for (j, ff) in dom.ffs.iter().enumerate() {
+                if cond_of[j] == Some(c) {
+                    let n = self.b.use_var(quiet_next[j].unwrap());
+                    self.write_marking(ff.q, n, skip_hot);
+                }
+            }
+            self.b.ins().jump(join, &[]);
+            self.b.switch_to_block(join);
+        }
         for rd in &dom.rds {
-            self.write(rd.q, next[k]);
+            self.write_marking(rd.q, next[k], skip_hot);
             k += 1;
         }
         for (mem, a, d, e) in writes {
@@ -470,12 +572,20 @@ impl Gen<'_, '_> {
             let new = self.b.ins().bor(kept, de);
             let new = self.b.ins().select(ok, new, old);
             self.b.ins().store(mem_flags(), new, at, 0);
+            if skip_hot && m.bit & !self.p.hot == 0 {
+                continue;
+            }
             let c = self.b.ins().icmp(IntCC::NotEqual, new, old);
             let bit = self.konst(m.bit);
             let z = self.konst(0);
             let sel = self.b.ins().select(c, bit, z);
             let ch = self.b.use_var(self.changed);
             let ch = self.b.ins().bor(ch, sel);
+            self.b.def_var(self.changed, ch);
+        }
+        if skip_hot && self.p.hot != 0 {
+            let ch = self.b.use_var(self.changed);
+            let ch = self.b.ins().bor_imm_s(ch, self.p.hot as i64);
             self.b.def_var(self.changed, ch);
         }
     }
@@ -522,6 +632,16 @@ impl Gen<'_, '_> {
         let s = self.b.use_var(seen);
         let s = self.b.ins().bor(s, round);
         self.b.def_var(seen, s);
+        let accs = match (quiet(p), p.toggle) {
+            (false, _) => vec![],
+            (true, false) => vec![self.acc.0],
+            (true, true) => vec![self.acc.0, self.acc.1],
+        };
+        for acc in accs {
+            let a = self.b.use_var(acc);
+            let a = self.b.ins().bor(a, round);
+            self.b.def_var(acc, a);
+        }
         self.eval(round);
         for a in &p.asyncs {
             self.guarded(round, a.mask, |g| g.apply(a));
@@ -541,10 +661,10 @@ impl Gen<'_, '_> {
                 g.store(c.prev, lvl);
                 g.b.ins().brif(lvl, pos, &[], neg, &[]);
                 g.b.switch_to_block(pos);
-                g.fire(&c.pos, None);
+                g.fire(&c.pos, None, None);
                 g.b.ins().jump(cont, &[]);
                 g.b.switch_to_block(neg);
-                g.fire(&c.neg, None);
+                g.fire(&c.neg, None, None);
                 g.b.ins().jump(cont, &[]);
                 g.b.switch_to_block(cont);
             });
@@ -556,49 +676,35 @@ impl Gen<'_, '_> {
         self.b.ins().brif(over, fail, &[], head, &[]);
     }
 
-    /// Add `cycles` to each watch term that the saved outputs satisfy.
+    /// Add `cycles` to the count of each group's value in the saved outputs.
     fn count(&mut self, saved: Value, counts: Value, cycles: Value) {
         let p = self.p;
-        if p.watch.is_empty() {
-            return;
-        }
-        // Each output and each (output, bit, level) once.
         let mut outs: std::collections::HashMap<usize, Value> = Default::default();
-        let mut conds: std::collections::HashMap<(usize, u8, bool), Value> = Default::default();
-        let zero = self.konst(0);
-        for (t, term) in p.watch.iter().enumerate() {
-            let mut all: Option<Value> = None;
-            for &(o, bit, level) in term {
-                let c = match conds.get(&(o, bit, level)) {
-                    Some(&c) => c,
+        for g in &p.groups {
+            let mut idx: Option<Value> = None;
+            for &(o, off, len, pos) in &g.runs {
+                let x = match outs.get(&o) {
+                    Some(&x) => x,
                     None => {
-                        let x = match outs.get(&o) {
-                            Some(&x) => x,
-                            None => {
-                                let x = self.b.ins().load(I64, mem_flags(), saved, (o * 8) as i32);
-                                outs.insert(o, x);
-                                x
-                            }
-                        };
-                        let x = self.b.ins().ushr_imm_s(x, bit as i64);
-                        let x = self.b.ins().band_imm_s(x, 1);
-                        let c = self.b.ins().icmp_imm_s(IntCC::Equal, x, level as i64);
-                        conds.insert((o, bit, level), c);
-                        c
+                        let x = self.b.ins().load(I64, mem_flags(), saved, (o * 8) as i32);
+                        outs.insert(o, x);
+                        x
                     }
                 };
-                all = Some(match all {
-                    Some(a) => self.b.ins().band(a, c),
-                    None => c,
+                let x = if off > 0 { self.b.ins().ushr_imm_s(x, off as i64) } else { x };
+                let x = self.b.ins().band_imm_s(x, mask(len as u32) as i64);
+                let x = if pos > 0 { self.b.ins().ishl_imm_s(x, pos as i64) } else { x };
+                idx = Some(match idx {
+                    Some(i) => self.b.ins().bor(i, x),
+                    None => x,
                 });
             }
-            let add = match all {
-                Some(c) => self.b.ins().select(c, cycles, zero),
-                None => cycles,
-            };
-            let old = self.b.ins().load(I64, mem_flags(), counts, (t * 8) as i32);
-            let new = self.b.ins().iadd(old, add);
-            self.b.ins().store(mem_flags(), new, counts, (t * 8) as i32);
+            let idx = idx.unwrap_or_else(|| self.konst(0));
+            let off = self.b.ins().ishl_imm_s(idx, 3);
+            let at = self.b.ins().iadd(counts, off);
+            let old = self.b.ins().load(I64, mem_flags(), at, (g.base * 8) as i32);
+            let new = self.b.ins().iadd(old, cycles);
+            self.b.ins().store(mem_flags(), new, at, (g.base * 8) as i32);
         }
     }
 
@@ -657,14 +763,33 @@ impl Jit {
         sig_settle.returns.push(AbiParam::new(I64));
         let settle_id = module.declare_function("settle", Linkage::Local, &sig_settle).map_err(|x| e(&x))?;
         let mut sig_run = module.make_signature();
-        for _ in 0..6 {
+        for _ in 0..5 {
             sig_run.params.push(AbiParam::new(I64));
         }
         sig_run.returns.push(AbiParam::new(I64));
         let run_id = module.declare_function("run", Linkage::Local, &sig_run).map_err(|x| e(&x))?;
+        let mut sig_trace = module.make_signature();
+        for _ in 0..3 {
+            sig_trace.params.push(AbiParam::new(I64));
+        }
+        sig_trace.returns.push(AbiParam::new(I64));
 
         let mut ctx = module.make_context();
         let mut fctx = FunctionBuilderContext::new();
+
+        // The context's words: changed, seen, the accumulators.
+        let load_ctx = |b: &mut FunctionBuilder, cx: Value, vars: [Variable; 4]| {
+            for (k, var) in vars.into_iter().enumerate() {
+                let x = b.ins().load(I64, mem_flags(), cx, (k * 8) as i32);
+                b.def_var(var, x);
+            }
+        };
+        let store_ctx = |b: &mut FunctionBuilder, cx: Value, vars: [Variable; 4]| {
+            for (k, var) in vars.into_iter().enumerate() {
+                let x = b.use_var(var);
+                b.ins().store(mem_flags(), x, cx, (k * 8) as i32);
+            }
+        };
 
         // ---- settle(v, mem, ctx)
         ctx.func.signature = sig_settle.clone();
@@ -676,22 +801,18 @@ impl Jit {
             let (v, mem, cx) = (ps[0], ps[1], ps[2]);
             let changed = b.declare_var(I64);
             let seen = b.declare_var(I64);
+            let acc = (b.declare_var(I64), b.declare_var(I64));
             let iter = b.declare_var(I64);
-            let c0 = b.ins().load(I64, mem_flags(), cx, 0);
-            let s0 = b.ins().load(I64, mem_flags(), cx, 8);
-            b.def_var(changed, c0);
-            b.def_var(seen, s0);
+            let vars = [changed, seen, acc.0, acc.1];
+            load_ctx(&mut b, cx, vars);
             let exit = b.create_block();
             let fail = b.create_block();
-            let mut g = Gen { b, p, ptrs: Ptrs { v, mem }, changed, divmod };
+            let mut g = Gen { b, p, ptrs: Ptrs { v, mem }, changed, acc, divmod };
             g.settle(seen, iter, exit, fail);
             let mut b = g.b;
             for (blk, code) in [(exit, 0i64), (fail, 1)] {
                 b.switch_to_block(blk);
-                let c = b.use_var(changed);
-                let s = b.use_var(seen);
-                b.ins().store(mem_flags(), c, cx, 0);
-                b.ins().store(mem_flags(), s, cx, 8);
+                store_ctx(&mut b, cx, vars);
                 let r = b.ins().iconst(I64, code);
                 b.ins().return_(&[r]);
             }
@@ -701,47 +822,44 @@ impl Jit {
         module.define_function(settle_id, &mut ctx).map_err(|x| e(&x))?;
         module.clear_context(&mut ctx);
 
-        // ---- run(v, mem, saved, ctx, n, counts)
+        // ---- run(v, mem, saved, ctx, n)
         ctx.func.signature = sig_run;
         ctx.func.name = UserFuncName::user(0, run_id.as_u32());
         {
             let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
             let divmod = module.declare_func_in_func(div_id, b.func);
             let settle = module.declare_func_in_func(settle_id, b.func);
-            let (_, ps) = new_fn(&mut b, 6);
-            let (v, mem, saved, cx, n, counts) = (ps[0], ps[1], ps[2], ps[3], ps[4], ps[5]);
+            let trace_sig = b.import_signature(sig_trace);
+            let (_, ps) = new_fn(&mut b, 5);
+            let (v, mem, saved, cx, n) = (ps[0], ps[1], ps[2], ps[3], ps[4]);
+            let ctx_word = |b: &mut FunctionBuilder, k: i32| b.ins().load(I64, mem_flags(), cx, k * 8);
             let changed = b.declare_var(I64);
             let seen = b.declare_var(I64);
+            let acc = (b.declare_var(I64), b.declare_var(I64));
             let iter = b.declare_var(I64);
             let i = b.declare_var(I64);
             let last = b.declare_var(I64);
+            let vars = [changed, seen, acc.0, acc.1];
             let zero = b.ins().iconst(I64, 0);
             b.def_var(i, zero);
             b.def_var(last, zero);
-            let c0 = b.ins().load(I64, mem_flags(), cx, 0);
-            let s0 = b.ins().load(I64, mem_flags(), cx, 8);
-            b.def_var(changed, c0);
-            b.def_var(seen, s0);
+            load_ctx(&mut b, cx, vars);
             let fail = b.create_block();
-            let mut g = Gen { b, p, ptrs: Ptrs { v, mem }, changed, divmod };
+            let done = b.create_block();
+            let mut g = Gen { b, p, ptrs: Ptrs { v, mem }, changed, acc, divmod };
             // The settle function, the variables through the context.
             let call_settle = |g: &mut Gen| {
-                let c = g.b.use_var(changed);
-                let s = g.b.use_var(seen);
-                g.b.ins().store(mem_flags(), c, cx, 0);
-                g.b.ins().store(mem_flags(), s, cx, 8);
+                store_ctx(&mut g.b, cx, vars);
                 let call = g.b.ins().call(settle, &[v, mem, cx]);
                 let r = g.b.inst_results(call)[0];
-                let c = g.b.ins().load(I64, mem_flags(), cx, 0);
-                let s = g.b.ins().load(I64, mem_flags(), cx, 8);
-                g.b.def_var(changed, c);
-                g.b.def_var(seen, s);
+                load_ctx(&mut g.b, cx, vars);
                 let ok = g.b.create_block();
                 g.b.ins().brif(r, fail, &[], ok, &[]);
                 g.b.switch_to_block(ok);
             };
             // When an output changed: count the cycles since the last change (`count`),
-            // save the outputs.
+            // save the outputs; a traced bit changed: call back (which may stop the run,
+            // `count`).
             let check_outputs = |g: &mut Gen, count: bool| {
                 let sn = g.b.use_var(seen);
                 let t = g.b.ins().band_imm_s(sn, p.out_mask as i64);
@@ -754,12 +872,14 @@ impl Jit {
                 g.b.def_var(seen, z);
                 let mut any = g.b.ins().iconst(types::I8, 0);
                 let mut now = vec![];
+                let mut old = vec![];
                 for (k, o) in p.outputs.iter().enumerate() {
                     let x = g.load(o.slot);
-                    let old = g.b.ins().load(I64, mem_flags(), saved, (k * 8) as i32);
-                    let ne = g.b.ins().icmp(IntCC::NotEqual, x, old);
+                    let was = g.b.ins().load(I64, mem_flags(), saved, (k * 8) as i32);
+                    let ne = g.b.ins().icmp(IntCC::NotEqual, x, was);
                     any = g.b.ins().bor(any, ne);
                     now.push(x);
+                    old.push(was);
                 }
                 g.b.ins().brif(any, differ, &[], cont, &[]);
                 g.b.switch_to_block(differ);
@@ -767,20 +887,45 @@ impl Jit {
                     let k = g.b.use_var(i);
                     let l = g.b.use_var(last);
                     let d = g.b.ins().isub(k, l);
+                    let counts = ctx_word(&mut g.b, 4);
                     g.count(saved, counts, d);
                     g.b.def_var(last, k);
                 }
-                for (k, x) in now.into_iter().enumerate() {
+                for (k, &x) in now.iter().enumerate() {
                     g.b.ins().store(mem_flags(), x, saved, (k * 8) as i32);
                 }
-                g.b.ins().jump(cont, &[]);
+                let traced = g.b.create_block();
+                let call = g.b.create_block();
+                let cb = ctx_word(&mut g.b, 6);
+                g.b.ins().brif(cb, traced, &[], cont, &[]);
+                g.b.switch_to_block(traced);
+                let tmask = ctx_word(&mut g.b, 5);
+                let mut tchg = g.konst(0);
+                for (k, (&x, &was)) in now.iter().zip(&old).enumerate() {
+                    let m = g.b.ins().load(I64, mem_flags(), tmask, (k * 8) as i32);
+                    let d = g.b.ins().bxor(x, was);
+                    let d = g.b.ins().band(d, m);
+                    tchg = g.b.ins().bor(tchg, d);
+                }
+                g.b.ins().brif(tchg, call, &[], cont, &[]);
+                g.b.switch_to_block(call);
+                let k = g.b.use_var(i);
+                store_ctx(&mut g.b, cx, vars);
+                let user = ctx_word(&mut g.b, 7);
+                let cb = ctx_word(&mut g.b, 6);
+                let c = g.b.ins().call_indirect(trace_sig, cb, &[user, k, saved]);
+                let stop = g.b.inst_results(c)[0];
+                if count {
+                    g.b.ins().brif(stop, done, &[], cont, &[]);
+                } else {
+                    g.b.ins().jump(cont, &[]);
+                }
                 g.b.switch_to_block(cont);
             };
             call_settle(&mut g);
             check_outputs(&mut g, false);
             let head = g.b.create_block();
             let step = g.b.create_block();
-            let done = g.b.create_block();
             g.b.ins().jump(head, &[]);
             g.b.switch_to_block(head);
             let k = g.b.use_var(i);
@@ -791,11 +936,11 @@ impl Jit {
             g.b.def_var(i, k);
             if let Some(clk) = p.clock {
                 if p.toggle {
-                    g.fire(&p.pos, Some((clk, 1)));
+                    g.fire(&p.pos, Some((clk, 1)), Some(acc.0));
                     call_settle(&mut g);
-                    g.fire(&p.neg, Some((clk, 0)));
+                    g.fire(&p.neg, Some((clk, 0)), Some(acc.1));
                 } else {
-                    g.fire(&p.pos, None);
+                    g.fire(&p.pos, None, Some(acc.0));
                 }
             }
             // The settling inlined: most cycles it is all there is.
@@ -808,13 +953,11 @@ impl Jit {
             let k = g.b.use_var(i);
             let l = g.b.use_var(last);
             let d = g.b.ins().isub(k, l);
+            let counts = ctx_word(&mut g.b, 4);
             g.count(saved, counts, d);
             let mut b = g.b;
-            let c = b.use_var(changed);
-            let s = b.use_var(seen);
-            b.ins().store(mem_flags(), c, cx, 0);
-            b.ins().store(mem_flags(), s, cx, 8);
-            let r = b.ins().iconst(I64, 0);
+            store_ctx(&mut b, cx, vars);
+            let r = b.use_var(i);
             b.ins().return_(&[r]);
             b.switch_to_block(fail);
             let r = b.ins().iconst(I64, -1);
@@ -830,31 +973,39 @@ impl Jit {
         Ok(Jit { _module: module, run })
     }
 
-    fn ctx(st: &State) -> Ctx {
-        Ctx { changed: st.changed, seen: st.seen }
-    }
-
-    /// [`State::run`].
-    pub fn run(&self, st: &mut State, n: u64) -> Result<(), String> {
-        let mut cx = Self::ctx(st);
-        // SAFETY: the state has the program's layout (slots, memory words); `saved` has a
-        // word per output, `watched` per watch term.
-        let r = unsafe {
-            (self.run)(
-                st.v.as_mut_ptr(),
-                st.mem.as_mut_ptr(),
-                st.saved.as_mut_ptr(),
-                &mut cx,
-                n,
-                st.watched.as_mut_ptr(),
-            )
+    /// [`State::run`]: the cycles run (fewer than `n` when `trace` stopped it).
+    pub fn run(&self, st: &mut State, n: u64, trace: Option<&mut TraceCb<'_>>) -> Result<u64, String> {
+        let mut cx = Ctx {
+            changed: st.changed,
+            seen: st.seen,
+            acc_pos: st.acc[0],
+            acc_neg: st.acc[1],
+            counts: st.hist.as_mut_ptr(),
+            tmask: st.tmask.as_ptr(),
+            cb: None,
+            user: std::ptr::null_mut(),
         };
+        extern "C" fn tramp(user: *mut u8, i: u64, saved: *const u64) -> u64 {
+            // SAFETY: `user` is the `TraceCb` given below, `saved` the outputs' words.
+            let t = unsafe { &mut *(user as *mut TraceCb<'_>) };
+            let outs = unsafe { std::slice::from_raw_parts(saved, t.outputs) };
+            (t.f)(i, outs) as u64
+        }
+        if let Some(t) = trace {
+            cx.cb = Some(tramp);
+            cx.user = t as *mut TraceCb<'_> as *mut u8;
+        }
+        // SAFETY: the state has the program's layout (slots, memory words); `saved` and
+        // `tmask` have a word per output, `hist` the group counts.
+        let r =
+            unsafe { (self.run)(st.v.as_mut_ptr(), st.mem.as_mut_ptr(), st.saved.as_mut_ptr(), &mut cx, n) };
         st.changed = cx.changed;
         st.seen = cx.seen;
+        st.acc = [cx.acc_pos, cx.acc_neg];
         if r < 0 {
             return Err(NO_SETTLE.into());
         }
-        Ok(())
+        Ok(r as u64)
     }
 }
 

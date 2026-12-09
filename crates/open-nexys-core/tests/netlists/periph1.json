@@ -1,0 +1,1936 @@
+{
+  "creator": "Yosys 0.71+140 (git sha1 0aea618d4, Release, Clang /usr/bin/clang++ 21.1.8)",
+  "modules": {
+    "periph1": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "periph1.v:4.1-71.10"
+      },
+      "ports": {
+        "clk": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "ps2c": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "ps2d": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "led": {
+          "direction": "output",
+          "bits": [ 5, 6, 7, 8, 9, 10, 11, 12 ]
+        },
+        "red": {
+          "direction": "output",
+          "bits": [ 13, 14, 15 ]
+        },
+        "grn": {
+          "direction": "output",
+          "bits": [ 16, 17, 18 ]
+        },
+        "blu": {
+          "direction": "output",
+          "bits": [ 19, 20 ]
+        },
+        "hs": {
+          "direction": "output",
+          "bits": [ 21 ]
+        },
+        "vs": {
+          "direction": "output",
+          "bits": [ 22 ]
+        },
+        "col": {
+          "direction": "output",
+          "bits": [ 23, 24, 25, 26 ]
+        },
+        "row": {
+          "direction": "input",
+          "bits": [ 27, 28, 29, 30 ]
+        },
+        "enca": {
+          "direction": "input",
+          "bits": [ 31 ]
+        },
+        "encb": {
+          "direction": "input",
+          "bits": [ 32 ]
+        },
+        "key": {
+          "direction": "output",
+          "bits": [ 33, 34, 35, 36 ]
+        },
+        "count": {
+          "direction": "output",
+          "bits": [ 37, 38, 39, 40 ]
+        }
+      },
+      "cells": {
+        "$auto$proc_rom.cc:155:do_switch$56": {
+          "hide_name": 1,
+          "type": "$mem_v2",
+          "parameters": {
+            "ABITS": "00000000000000000000000000000110",
+            "INIT": "0000000000000000101000110010000110110110010101000000000000000000110010011000011100000000000000000000000000000000000000000000000011011110111100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "MEMID": "$auto$proc_rom.cc:155:do_switch$56",
+            "OFFSET": "00000000000000000000000000000000",
+            "RD_ARST_VALUE": "xxxx",
+            "RD_CE_OVER_SRST": "0",
+            "RD_CLK_ENABLE": "0",
+            "RD_CLK_POLARITY": "1",
+            "RD_COLLISION_X_MASK": "0",
+            "RD_INIT_VALUE": "xxxx",
+            "RD_PORTS": "00000000000000000000000000000001",
+            "RD_SRST_VALUE": "xxxx",
+            "RD_TRANSPARENCY_MASK": "0",
+            "RD_WIDE_CONTINUATION": "0",
+            "SIZE": "00000000000000000000000001000000",
+            "WIDTH": "00000000000000000000000000000100",
+            "WR_CLK_ENABLE": "0",
+            "WR_CLK_POLARITY": "0",
+            "WR_PORTS": "00000000000000000000000000000000",
+            "WR_PRIORITY_MASK": "0",
+            "WR_WIDE_CONTINUATION": "0"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "periph1.v:51.5-57.12"
+          },
+          "port_directions": {
+            "RD_ADDR": "input",
+            "RD_ARST": "input",
+            "RD_CLK": "input",
+            "RD_DATA": "output",
+            "RD_EN": "input",
+            "RD_SRST": "input",
+            "WR_ADDR": "input",
+            "WR_CLK": "input",
+            "WR_DATA": "input",
+            "WR_EN": "input"
+          },
+          "connections": {
+            "RD_ADDR": [ 41, 42, 27, 28, 29, 30 ],
+            "RD_ARST": [ "0" ],
+            "RD_CLK": [ "x" ],
+            "RD_DATA": [ 43, 44, 45, 46 ],
+            "RD_EN": [ "1" ],
+            "RD_SRST": [ "0" ],
+            "WR_ADDR": [ ],
+            "WR_CLK": [ ],
+            "WR_DATA": [ ],
+            "WR_EN": [ ]
+          }
+        },
+        "$periph1.v:12$not$2": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:12.11-12.14"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 47 ],
+            "Y": [ 48 ]
+          }
+        },
+        "$periph1.v:14$eq$3": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:14.11-14.19"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ],
+            "B": [ "1", "1", "1", "1", "1", "0", "0", "0", "1", "1" ],
+            "Y": [ 59 ]
+          }
+        },
+        "$periph1.v:16$add$5": {
+          "hide_name": 1,
+          "type": "$add",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "src": "periph1.v:16.31-16.36"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ "1" ],
+            "Y": [ 70, 71, 72, 73, 74, 75, 76, 77, 78, 79 ]
+          }
+        },
+        "$periph1.v:16$eq$4": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:16.15-16.23"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ "0", "0", "1", "1", "0", "0", "0", "0", "0", "1" ],
+            "Y": [ 80 ]
+          }
+        },
+        "$periph1.v:16$ternary$6": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "src": "periph1.v:16.14-16.36"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 70, 71, 72, 73, 74, 75, 76, 77, 78, 79 ],
+            "B": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+            "S": [ 80 ],
+            "Y": [ 81, 82, 83, 84, 85, 86, 87, 88, 89, 90 ]
+          }
+        },
+        "$periph1.v:17$add$7": {
+          "hide_name": 1,
+          "type": "$add",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "src": "periph1.v:17.21-17.26"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ],
+            "B": [ "1" ],
+            "Y": [ 91, 92, 93, 94, 95, 96, 97, 98, 99, 100 ]
+          }
+        },
+        "$periph1.v:20$ge$8": {
+          "hide_name": 1,
+          "type": "$ge",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:20.17-20.25"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ],
+            "B": [ "0", "0", "0", "0", "1", "0", "0", "1", "0", "1" ],
+            "Y": [ 101 ]
+          }
+        },
+        "$periph1.v:20$logic_and$10": {
+          "hide_name": 1,
+          "type": "$logic_and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:20.17-20.36"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 101 ],
+            "B": [ 102 ],
+            "Y": [ 103 ]
+          }
+        },
+        "$periph1.v:20$lt$9": {
+          "hide_name": 1,
+          "type": "$lt",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:20.29-20.36"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ],
+            "B": [ "0", "0", "0", "0", "1", "1", "1", "1", "0", "1" ],
+            "Y": [ 102 ]
+          }
+        },
+        "$periph1.v:20$not$11": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:20.15-20.37"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 103 ],
+            "Y": [ 21 ]
+          }
+        },
+        "$periph1.v:21$ge$12": {
+          "hide_name": 1,
+          "type": "$ge",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:21.17-21.25"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ "0", "1", "0", "1", "0", "1", "1", "1", "1" ],
+            "Y": [ 104 ]
+          }
+        },
+        "$periph1.v:21$logic_and$14": {
+          "hide_name": 1,
+          "type": "$logic_and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:21.17-21.36"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 104 ],
+            "B": [ 105 ],
+            "Y": [ 106 ]
+          }
+        },
+        "$periph1.v:21$lt$13": {
+          "hide_name": 1,
+          "type": "$lt",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:21.29-21.36"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ "0", "0", "1", "1", "0", "1", "1", "1", "1" ],
+            "Y": [ 105 ]
+          }
+        },
+        "$periph1.v:21$not$15": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:21.15-21.37"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 106 ],
+            "Y": [ 22 ]
+          }
+        },
+        "$periph1.v:22$logic_and$18": {
+          "hide_name": 1,
+          "type": "$logic_and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:22.13-22.31"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 107 ],
+            "B": [ 108 ],
+            "Y": [ 109 ]
+          }
+        },
+        "$periph1.v:22$lt$16": {
+          "hide_name": 1,
+          "type": "$lt",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:22.13-22.20"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ],
+            "B": [ "0", "0", "0", "0", "0", "0", "0", "1", "0", "1" ],
+            "Y": [ 107 ]
+          }
+        },
+        "$periph1.v:22$lt$17": {
+          "hide_name": 1,
+          "type": "$lt",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:22.24-22.31"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ "0", "0", "0", "0", "0", "1", "1", "1", "1" ],
+            "Y": [ 108 ]
+          }
+        },
+        "$periph1.v:23$ge$19": {
+          "hide_name": 1,
+          "type": "$ge",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001000",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:23.28-23.36"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ "0", "0", "0", "0", "1", "1", "1", "1" ],
+            "Y": [ 110 ]
+          }
+        },
+        "$periph1.v:23$ternary$20": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000011"
+          },
+          "attributes": {
+            "src": "periph1.v:23.28-23.54"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0", "0" ],
+            "B": [ "1", "1", "1" ],
+            "S": [ 110 ],
+            "Y": [ 111, 112, 113 ]
+          }
+        },
+        "$periph1.v:23$xor$21": {
+          "hide_name": 1,
+          "type": "$xor",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000011",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000011",
+            "Y_WIDTH": "00000000000000000000000000000011"
+          },
+          "attributes": {
+            "src": "periph1.v:23.18-23.55"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 55, 56, 57 ],
+            "B": [ 111, 112, 113 ],
+            "Y": [ 114, 115, 116 ]
+          }
+        },
+        "$periph1.v:24$ternary$22": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000011"
+          },
+          "attributes": {
+            "src": "periph1.v:24.16-24.37"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0", "0" ],
+            "B": [ 116, 116, 116 ],
+            "S": [ 109 ],
+            "Y": [ 13, 14, 15 ]
+          }
+        },
+        "$periph1.v:25$ternary$23": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000011"
+          },
+          "attributes": {
+            "src": "periph1.v:25.16-25.37"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0", "0" ],
+            "B": [ 115, 115, 115 ],
+            "S": [ 109 ],
+            "Y": [ 16, 17, 18 ]
+          }
+        },
+        "$periph1.v:26$ternary$24": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "src": "periph1.v:26.16-26.37"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0" ],
+            "B": [ 114, 114 ],
+            "S": [ 109 ],
+            "Y": [ 19, 20 ]
+          }
+        },
+        "$periph1.v:34$eq$26": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:34.9-34.25"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 117, 118 ],
+            "B": [ "0", "1" ],
+            "Y": [ 119 ]
+          }
+        },
+        "$periph1.v:36$eq$27": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:36.11-36.18"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 120, 121, 122, 123 ],
+            "B": [ "0", "1", "0", "1" ],
+            "Y": [ 124 ]
+          }
+        },
+        "$periph1.v:39$add$28": {
+          "hide_name": 1,
+          "type": "$add",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:39.21-39.26"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 120, 121, 122, 123 ],
+            "B": [ "1" ],
+            "Y": [ 125, 126, 127, 128 ]
+          }
+        },
+        "$periph1.v:46$add$30": {
+          "hide_name": 1,
+          "type": "$add",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000001100"
+          },
+          "attributes": {
+            "src": "periph1.v:46.30-46.35"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 41, 42 ],
+            "B": [ "1" ],
+            "Y": [ 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150 ]
+          }
+        },
+        "$periph1.v:48$not$32": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:48.16-48.31"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 151, 152, 153, 154 ],
+            "Y": [ 23, 24, 25, 26 ]
+          }
+        },
+        "$periph1.v:48$shl$31": {
+          "hide_name": 1,
+          "type": "$shl",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:48.18-48.30"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "1" ],
+            "B": [ 41, 42 ],
+            "Y": [ 151, 152, 153, 154 ]
+          }
+        },
+        "$periph1.v:59$eq$35": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000001010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000001010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:59.29-59.42"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 129, 130, 131, 132, 133, 134, 135, 136, 137, 138 ],
+            "B": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "1" ],
+            "Y": [ 155 ]
+          }
+        },
+        "$periph1.v:59$logic_and$37": {
+          "hide_name": 1,
+          "type": "$logic_and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:59.29-59.60"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 155 ],
+            "B": [ 156 ],
+            "Y": [ 157 ]
+          }
+        },
+        "$periph1.v:59$ne$36": {
+          "hide_name": 1,
+          "type": "$ne",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:59.46-59.60"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 27, 28, 29, 30 ],
+            "B": [ "1", "1", "1", "1" ],
+            "Y": [ 156 ]
+          }
+        },
+        "$periph1.v:68$add$40": {
+          "hide_name": 1,
+          "type": "$add",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:68.32-68.39"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 37, 38, 39, 40 ],
+            "B": [ "1" ],
+            "Y": [ 158, 159, 160, 161 ]
+          }
+        },
+        "$periph1.v:68$eq$39": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:68.9-68.19"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 162, 163 ],
+            "B": [ "0", "1" ],
+            "Y": [ 164 ]
+          }
+        },
+        "$periph1.v:68$sub$41": {
+          "hide_name": 1,
+          "type": "$sub",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:68.42-68.49"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 37, 38, 39, 40 ],
+            "B": [ "1" ],
+            "Y": [ 165, 166, 167, 168 ]
+          }
+        },
+        "$periph1.v:68$ternary$42": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:68.28-68.49"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 165, 166, 167, 168 ],
+            "B": [ 158, 159, 160, 161 ],
+            "S": [ 169 ],
+            "Y": [ 170, 171, 172, 173 ]
+          }
+        },
+        "$procdff$86": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "src": "periph1.v:65.3-69.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 31, 162 ],
+            "Q": [ 162, 163 ]
+          }
+        },
+        "$procdff$87": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:65.3-69.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 32 ],
+            "Q": [ 169 ]
+          }
+        },
+        "$procdff$88": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:65.3-69.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 174, 175, 176, 177 ],
+            "Q": [ 37, 38, 39, 40 ]
+          }
+        },
+        "$procdff$89": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:59.3-59.74"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 178, 179, 180, 181 ],
+            "Q": [ 33, 34, 35, 36 ]
+          }
+        },
+        "$procdff$90": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000001100"
+          },
+          "attributes": {
+            "src": "periph1.v:46.3-46.36"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150 ],
+            "Q": [ 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 41, 42 ]
+          }
+        },
+        "$procdff$91": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000001000"
+          },
+          "attributes": {
+            "src": "periph1.v:32.3-41.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 182, 183, 184, 185, 186, 187, 188, 189 ],
+            "Q": [ 5, 6, 7, 8, 9, 10, 11, 12 ]
+          }
+        },
+        "$procdff$92": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000011"
+          },
+          "attributes": {
+            "src": "periph1.v:32.3-41.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 3, 190, 117 ],
+            "Q": [ 190, 117, 118 ]
+          }
+        },
+        "$procdff$93": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000001011"
+          },
+          "attributes": {
+            "src": "periph1.v:32.3-41.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201 ],
+            "Q": [ 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212 ]
+          }
+        },
+        "$procdff$94": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:32.3-41.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 213, 214, 215, 216 ],
+            "Q": [ 120, 121, 122, 123 ]
+          }
+        },
+        "$procdff$95": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "periph1.v:11.3-19.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 48 ],
+            "Q": [ 47 ]
+          }
+        },
+        "$procdff$96": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "src": "periph1.v:11.3-19.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 217, 218, 219, 220, 221, 222, 223, 224, 225, 226 ],
+            "Q": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ]
+          }
+        },
+        "$procdff$97": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "src": "periph1.v:11.3-19.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 227, 228, 229, 230, 231, 232, 233, 234, 235, 236 ],
+            "Q": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ]
+          }
+        },
+        "$procmux$59": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:68.9-68.19|periph1.v:68.5-68.50"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 37, 38, 39, 40 ],
+            "B": [ 170, 171, 172, 173 ],
+            "S": [ 164 ],
+            "Y": [ 174, 175, 176, 177 ]
+          }
+        },
+        "$procmux$61": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:59.29-59.60|periph1.v:59.25-59.74"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 33, 34, 35, 36 ],
+            "B": [ 43, 44, 45, 46 ],
+            "S": [ 157 ],
+            "Y": [ 178, 179, 180, 181 ]
+          }
+        },
+        "$procmux$65": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "periph1.v:36.11-36.18|periph1.v:36.7-39.27"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 125, 126, 127, 128 ],
+            "B": [ "0", "0", "0", "0" ],
+            "S": [ 124 ],
+            "Y": [ 237, 238, 239, 240 ]
+          }
+        },
+        "$procmux$67": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "periph1.v:34.9-34.25|periph1.v:34.5-40.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 120, 121, 122, 123 ],
+            "B": [ 237, 238, 239, 240 ],
+            "S": [ 119 ],
+            "Y": [ 213, 214, 215, 216 ]
+          }
+        },
+        "$procmux$69": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001011"
+          },
+          "attributes": {
+            "src": "periph1.v:34.9-34.25|periph1.v:34.5-40.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212 ],
+            "B": [ 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 4 ],
+            "S": [ 119 ],
+            "Y": [ 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201 ]
+          }
+        },
+        "$procmux$72": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "periph1.v:36.11-36.18|periph1.v:36.7-39.27"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 5, 6, 7, 8, 9, 10, 11, 12 ],
+            "B": [ 204, 205, 206, 207, 208, 209, 210, 211 ],
+            "S": [ 124 ],
+            "Y": [ 241, 242, 243, 244, 245, 246, 247, 248 ]
+          }
+        },
+        "$procmux$74": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001000"
+          },
+          "attributes": {
+            "src": "periph1.v:34.9-34.25|periph1.v:34.5-40.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 5, 6, 7, 8, 9, 10, 11, 12 ],
+            "B": [ 241, 242, 243, 244, 245, 246, 247, 248 ],
+            "S": [ 119 ],
+            "Y": [ 182, 183, 184, 185, 186, 187, 188, 189 ]
+          }
+        },
+        "$procmux$77": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "periph1.v:14.11-14.19|periph1.v:14.7-17.27"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ 81, 82, 83, 84, 85, 86, 87, 88, 89, 90 ],
+            "S": [ 59 ],
+            "Y": [ 249, 250, 251, 252, 253, 254, 255, 256, 257, 258 ]
+          }
+        },
+        "$procmux$79": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "src": "periph1.v:13.9-13.11|periph1.v:13.5-18.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+            "B": [ 249, 250, 251, 252, 253, 254, 255, 256, 257, 258 ],
+            "S": [ 47 ],
+            "Y": [ 227, 228, 229, 230, 231, 232, 233, 234, 235, 236 ]
+          }
+        },
+        "$procmux$82": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "periph1.v:14.11-14.19|periph1.v:14.7-17.27"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 91, 92, 93, 94, 95, 96, 97, 98, 99, 100 ],
+            "B": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+            "S": [ 59 ],
+            "Y": [ 259, 260, 261, 262, 263, 264, 265, 266, 267, 268 ]
+          }
+        },
+        "$procmux$84": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000001010"
+          },
+          "attributes": {
+            "src": "periph1.v:13.9-13.11|periph1.v:13.5-18.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ],
+            "B": [ 259, 260, 261, 262, 263, 264, 265, 266, 267, 268 ],
+            "S": [ 47 ],
+            "Y": [ 217, 218, 219, 220, 221, 222, 223, 224, 225, 226 ]
+          }
+        }
+      },
+      "netnames": {
+        "$0\\cnt[3:0]": {
+          "hide_name": 1,
+          "bits": [ 174, 175, 176, 177 ],
+          "attributes": {
+            "src": "periph1.v:65.3-69.6"
+          }
+        },
+        "$0\\h[9:0]": {
+          "hide_name": 1,
+          "bits": [ 217, 218, 219, 220, 221, 222, 223, 224, 225, 226 ],
+          "attributes": {
+            "src": "periph1.v:11.3-19.6"
+          }
+        },
+        "$0\\key[3:0]": {
+          "hide_name": 1,
+          "bits": [ 178, 179, 180, 181 ],
+          "attributes": {
+            "src": "periph1.v:59.3-59.74"
+          }
+        },
+        "$0\\led[7:0]": {
+          "hide_name": 1,
+          "bits": [ 182, 183, 184, 185, 186, 187, 188, 189 ],
+          "attributes": {
+            "src": "periph1.v:32.3-41.6"
+          }
+        },
+        "$0\\n[3:0]": {
+          "hide_name": 1,
+          "bits": [ 213, 214, 215, 216 ],
+          "attributes": {
+            "src": "periph1.v:32.3-41.6"
+          }
+        },
+        "$0\\pe[0:0]": {
+          "hide_name": 1,
+          "bits": [ 48 ],
+          "attributes": {
+            "src": "periph1.v:11.3-19.6"
+          }
+        },
+        "$0\\sh[10:0]": {
+          "hide_name": 1,
+          "bits": [ 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201 ],
+          "attributes": {
+            "src": "periph1.v:32.3-41.6"
+          }
+        },
+        "$0\\t[11:0]": {
+          "hide_name": 1,
+          "bits": [ 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150 ],
+          "attributes": {
+            "src": "periph1.v:46.3-46.36"
+          }
+        },
+        "$0\\v[9:0]": {
+          "hide_name": 1,
+          "bits": [ 227, 228, 229, 230, 231, 232, 233, 234, 235, 236 ],
+          "attributes": {
+            "src": "periph1.v:11.3-19.6"
+          }
+        },
+        "$auto$wreduce.cc:514:run$100": {
+          "hide_name": 1,
+          "bits": [ 125, 126, 127, 128, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296 ],
+          "attributes": {
+            "src": "periph1.v:39.21-39.26"
+          }
+        },
+        "$auto$wreduce.cc:514:run$101": {
+          "hide_name": 1,
+          "bits": [ 170, 171, 172, 173, "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x" ],
+          "attributes": {
+            "src": "periph1.v:68.28-68.49"
+          }
+        },
+        "$auto$wreduce.cc:514:run$102": {
+          "hide_name": 1,
+          "bits": [ 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318 ],
+          "attributes": {
+            "src": "periph1.v:17.21-17.26"
+          }
+        },
+        "$auto$wreduce.cc:514:run$103": {
+          "hide_name": 1,
+          "bits": [ 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x" ],
+          "attributes": {
+            "src": "periph1.v:16.14-16.36"
+          }
+        },
+        "$auto$wreduce.cc:514:run$104": {
+          "hide_name": 1,
+          "bits": [ 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 319, "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+          "attributes": {
+            "src": "periph1.v:16.31-16.36"
+          }
+        },
+        "$auto$wreduce.cc:514:run$98": {
+          "hide_name": 1,
+          "bits": [ 165, 166, 167, 168, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320, 320 ],
+          "attributes": {
+            "src": "periph1.v:68.42-68.49"
+          }
+        },
+        "$auto$wreduce.cc:514:run$99": {
+          "hide_name": 1,
+          "bits": [ 158, 159, 160, 161, 321, "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+          "attributes": {
+            "src": "periph1.v:68.32-68.39"
+          }
+        },
+        "$periph1.v:14$eq$3_Y": {
+          "hide_name": 1,
+          "bits": [ 59 ],
+          "attributes": {
+            "src": "periph1.v:14.11-14.19"
+          }
+        },
+        "$periph1.v:16$eq$4_Y": {
+          "hide_name": 1,
+          "bits": [ 80 ],
+          "attributes": {
+            "src": "periph1.v:16.15-16.23"
+          }
+        },
+        "$periph1.v:20$ge$8_Y": {
+          "hide_name": 1,
+          "bits": [ 101 ],
+          "attributes": {
+            "src": "periph1.v:20.17-20.25"
+          }
+        },
+        "$periph1.v:20$logic_and$10_Y": {
+          "hide_name": 1,
+          "bits": [ 103 ],
+          "attributes": {
+            "src": "periph1.v:20.17-20.36"
+          }
+        },
+        "$periph1.v:20$lt$9_Y": {
+          "hide_name": 1,
+          "bits": [ 102 ],
+          "attributes": {
+            "src": "periph1.v:20.29-20.36"
+          }
+        },
+        "$periph1.v:21$ge$12_Y": {
+          "hide_name": 1,
+          "bits": [ 104 ],
+          "attributes": {
+            "src": "periph1.v:21.17-21.25"
+          }
+        },
+        "$periph1.v:21$logic_and$14_Y": {
+          "hide_name": 1,
+          "bits": [ 106 ],
+          "attributes": {
+            "src": "periph1.v:21.17-21.36"
+          }
+        },
+        "$periph1.v:21$lt$13_Y": {
+          "hide_name": 1,
+          "bits": [ 105 ],
+          "attributes": {
+            "src": "periph1.v:21.29-21.36"
+          }
+        },
+        "$periph1.v:22$lt$16_Y": {
+          "hide_name": 1,
+          "bits": [ 107 ],
+          "attributes": {
+            "src": "periph1.v:22.13-22.20"
+          }
+        },
+        "$periph1.v:22$lt$17_Y": {
+          "hide_name": 1,
+          "bits": [ 108 ],
+          "attributes": {
+            "src": "periph1.v:22.24-22.31"
+          }
+        },
+        "$periph1.v:23$ge$19_Y": {
+          "hide_name": 1,
+          "bits": [ 110 ],
+          "attributes": {
+            "src": "periph1.v:23.28-23.36"
+          }
+        },
+        "$periph1.v:23$ternary$20_Y": {
+          "hide_name": 1,
+          "bits": [ 111, 112, 113 ],
+          "attributes": {
+            "src": "periph1.v:23.28-23.54"
+          }
+        },
+        "$periph1.v:34$eq$26_Y": {
+          "hide_name": 1,
+          "bits": [ 119 ],
+          "attributes": {
+            "src": "periph1.v:34.9-34.25"
+          }
+        },
+        "$periph1.v:36$eq$27_Y": {
+          "hide_name": 1,
+          "bits": [ 124 ],
+          "attributes": {
+            "src": "periph1.v:36.11-36.18"
+          }
+        },
+        "$periph1.v:48$shl$31_Y": {
+          "hide_name": 1,
+          "bits": [ 151, 152, 153, 154 ],
+          "attributes": {
+            "src": "periph1.v:48.18-48.30"
+          }
+        },
+        "$periph1.v:59$eq$35_Y": {
+          "hide_name": 1,
+          "bits": [ 155 ],
+          "attributes": {
+            "src": "periph1.v:59.29-59.42"
+          }
+        },
+        "$periph1.v:59$logic_and$37_Y": {
+          "hide_name": 1,
+          "bits": [ 157 ],
+          "attributes": {
+            "src": "periph1.v:59.29-59.60"
+          }
+        },
+        "$periph1.v:59$ne$36_Y": {
+          "hide_name": 1,
+          "bits": [ 156 ],
+          "attributes": {
+            "src": "periph1.v:59.46-59.60"
+          }
+        },
+        "$periph1.v:68$eq$39_Y": {
+          "hide_name": 1,
+          "bits": [ 164 ],
+          "attributes": {
+            "src": "periph1.v:68.9-68.19"
+          }
+        },
+        "$procmux$65_Y": {
+          "hide_name": 1,
+          "bits": [ 237, 238, 239, 240 ],
+          "attributes": {
+          }
+        },
+        "$procmux$72_Y": {
+          "hide_name": 1,
+          "bits": [ 241, 242, 243, 244, 245, 246, 247, 248 ],
+          "attributes": {
+          }
+        },
+        "$procmux$77_Y": {
+          "hide_name": 1,
+          "bits": [ 249, 250, 251, 252, 253, 254, 255, 256, 257, 258 ],
+          "attributes": {
+          }
+        },
+        "$procmux$82_Y": {
+          "hide_name": 1,
+          "bits": [ 259, 260, 261, 262, 263, 264, 265, 266, 267, 268 ],
+          "attributes": {
+          }
+        },
+        "a": {
+          "hide_name": 0,
+          "bits": [ 162, 163 ],
+          "attributes": {
+            "init": "11",
+            "src": "periph1.v:62.13-62.14"
+          }
+        },
+        "b": {
+          "hide_name": 0,
+          "bits": [ 169 ],
+          "attributes": {
+            "init": "1",
+            "src": "periph1.v:63.7-63.8"
+          }
+        },
+        "blu": {
+          "hide_name": 0,
+          "bits": [ 19, 20 ],
+          "attributes": {
+            "src": "periph1.v:5.65-5.68"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "periph1.v:4.22-4.25"
+          }
+        },
+        "code": {
+          "hide_name": 0,
+          "bits": [ 43, 44, 45, 46 ],
+          "attributes": {
+            "src": "periph1.v:49.13-49.17"
+          }
+        },
+        "col": {
+          "hide_name": 0,
+          "bits": [ 23, 24, 25, 26 ],
+          "attributes": {
+            "src": "periph1.v:6.29-6.32"
+          }
+        },
+        "count": {
+          "hide_name": 0,
+          "bits": [ 37, 38, 39, 40 ],
+          "attributes": {
+            "init": "0000",
+            "src": "periph1.v:7.55-7.60"
+          }
+        },
+        "cs": {
+          "hide_name": 0,
+          "bits": [ 190, 117, 118 ],
+          "attributes": {
+            "init": "111",
+            "src": "periph1.v:29.13-29.15"
+          }
+        },
+        "enca": {
+          "hide_name": 0,
+          "bits": [ 31 ],
+          "attributes": {
+            "src": "periph1.v:6.57-6.61"
+          }
+        },
+        "encb": {
+          "hide_name": 0,
+          "bits": [ 32 ],
+          "attributes": {
+            "src": "periph1.v:6.69-6.73"
+          }
+        },
+        "grn": {
+          "hide_name": 0,
+          "bits": [ 16, 17, 18 ],
+          "attributes": {
+            "src": "periph1.v:5.47-5.50"
+          }
+        },
+        "h": {
+          "hide_name": 0,
+          "bits": [ 49, 50, 51, 52, 53, 54, 55, 56, 57, 58 ],
+          "attributes": {
+            "init": "0000000000",
+            "src": "periph1.v:10.13-10.14"
+          }
+        },
+        "hs": {
+          "hide_name": 0,
+          "bits": [ 21 ],
+          "attributes": {
+            "src": "periph1.v:5.77-5.79"
+          }
+        },
+        "k": {
+          "hide_name": 0,
+          "bits": [ 114, 115, 116 ],
+          "attributes": {
+            "src": "periph1.v:23.14-23.15"
+          }
+        },
+        "key": {
+          "hide_name": 0,
+          "bits": [ 33, 34, 35, 36 ],
+          "attributes": {
+            "init": "0000",
+            "src": "periph1.v:7.33-7.36"
+          }
+        },
+        "led": {
+          "hide_name": 0,
+          "bits": [ 5, 6, 7, 8, 9, 10, 11, 12 ],
+          "attributes": {
+            "init": "00000000",
+            "src": "periph1.v:4.68-4.71"
+          }
+        },
+        "n": {
+          "hide_name": 0,
+          "bits": [ 120, 121, 122, 123 ],
+          "attributes": {
+            "init": "0000",
+            "src": "periph1.v:31.13-31.14"
+          }
+        },
+        "on": {
+          "hide_name": 0,
+          "bits": [ 109 ],
+          "attributes": {
+            "src": "periph1.v:22.8-22.10"
+          }
+        },
+        "pe": {
+          "hide_name": 0,
+          "bits": [ 47 ],
+          "attributes": {
+            "init": "0",
+            "src": "periph1.v:9.7-9.9"
+          }
+        },
+        "ps2c": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "periph1.v:4.33-4.37"
+          }
+        },
+        "ps2d": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "periph1.v:4.45-4.49"
+          }
+        },
+        "red": {
+          "hide_name": 0,
+          "bits": [ 13, 14, 15 ],
+          "attributes": {
+            "src": "periph1.v:5.29-5.32"
+          }
+        },
+        "row": {
+          "hide_name": 0,
+          "bits": [ 27, 28, 29, 30 ],
+          "attributes": {
+            "src": "periph1.v:6.46-6.49"
+          }
+        },
+        "sh": {
+          "hide_name": 0,
+          "bits": [ 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212 ],
+          "attributes": {
+            "init": "00000000000",
+            "src": "periph1.v:30.14-30.16"
+          }
+        },
+        "t": {
+          "hide_name": 0,
+          "bits": [ 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 41, 42 ],
+          "attributes": {
+            "init": "000000000000",
+            "src": "periph1.v:45.14-45.15"
+          }
+        },
+        "v": {
+          "hide_name": 0,
+          "bits": [ 60, 61, 62, 63, 64, 65, 66, 67, 68, 69 ],
+          "attributes": {
+            "init": "0000000000",
+            "src": "periph1.v:10.20-10.21"
+          }
+        },
+        "vs": {
+          "hide_name": 0,
+          "bits": [ 22 ],
+          "attributes": {
+            "src": "periph1.v:5.88-5.90"
+          }
+        }
+      }
+    }
+  }
+}

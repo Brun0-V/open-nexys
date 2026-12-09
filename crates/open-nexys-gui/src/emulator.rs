@@ -1,11 +1,19 @@
 //! The board emulator window: the design running on a drawing of the Nexys 2, its switches
-//! and buttons clickable, its LEDs and display lit as the design drives them. It runs the
+//! and buttons clickable, its LEDs and display lit as the design drives them; Pmod modules
+//! on its connectors ([`pmods`]), a VGA monitor, a PS/2 keyboard (the computer's, captured,
+//! or text typed), and an oscilloscope on any of its pins ([`scope`]). It runs the
 //! project's sources compiled (Yosys's netlist, as Silinx does) when it can, else the
 //! built bitstream gate by gate.
 //! The drawing is Silinx's (https://github.com/pmnmalo/Silinx, AGPL-3.0), ported to egui.
 //!
 //! A worker thread owns the [`Emulator`] and runs it in chunks of about 1/30 s of wall
-//! time; each chunk's [`Frame`] (brightness over the chunk) is what the window draws.
+//! time; each chunk's [`Frame`] (brightness over the chunk) is what the window draws. In
+//! real time, the chunk is the cycles the board's clock owes since the last one, as
+//! Silinx paces its emulator; a computer too slow for that drops the backlog instead of
+//! falling further behind.
+
+mod pmods;
+mod scope;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -13,7 +21,10 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use open_nexys_core::backend::ToolPaths;
-use open_nexys_core::emulate::{Board, Digit, Emulator, Frame, Inputs, CLOCK_HZ};
+use open_nexys_core::emulate::{
+    ps2, vga, Board, Capture, Digit, Emulator, Frame, Inputs, Module, Modules, Probe, ScopeRequest, CHANNELS,
+    CLOCK_HZ,
+};
 use open_nexys_core::project::Project;
 use open_nexys_core::runner::CancelToken;
 
@@ -30,8 +41,9 @@ struct Shared {
     /// The controls as the user holds them.
     inputs: Inputs,
     /// Buttons pressed since the worker last read the controls: a click shorter than a
-    /// chunk still reaches the design.
+    /// chunk still reaches the design (the board's, the Pmods' controls).
     pressed: u8,
+    pmod_pressed: [u16; 4],
     paused: bool,
     /// The board's power switch: off stops it, on starts it again from power-up.
     power: bool,
@@ -40,6 +52,31 @@ struct Shared {
     stop: bool,
     status: Status,
     frame: Frame,
+    /// The modules on the Pmod connectors (`Some`: changed, for the worker to plug in).
+    modules: Option<Modules>,
+    /// Keyboard bytes and knob turns for the worker to send.
+    ps2: Vec<u8>,
+    turns: Vec<(usize, usize, i64)>,
+    /// The scope: its probes, the screen it wants (`None`: closed), the last one taken.
+    probes: [Probe; CHANNELS],
+    scope: Option<ScopeRequest>,
+    capture: Option<Capture>,
+    /// Open the scope's window (a module's 📈).
+    show_scope: bool,
+}
+
+/// What does not change while it runs.
+struct Info {
+    board: Board,
+    /// What runs, and why not the sources when it is the bitstream.
+    engine: String,
+    unmodeled: Vec<String>,
+    drives: u64,
+    reads: u64,
+    /// The design's port on each board output and input (netlist).
+    out_ports: Vec<Option<String>>,
+    in_ports: Vec<Option<String>>,
+    suggested: Modules,
 }
 
 #[derive(Default)]
@@ -47,13 +84,10 @@ enum Status {
     #[default]
     Loading,
     Running {
-        board: Box<Board>,
-        /// What runs, and why not the sources when it is the bitstream.
-        engine: String,
+        info: Arc<Info>,
         seconds: f64,
         /// Simulated seconds per wall-clock second.
         rate: f64,
-        unmodeled: Vec<String>,
     },
     Failed(String),
 }
@@ -64,6 +98,32 @@ pub struct EmulatorView {
     pub open: bool,
     /// Buttons latched on by a right click.
     latched: u8,
+    pmods: pmods::Panel,
+    monitor: Monitor,
+    scope: scope::ScopeView,
+    keyboard: Keyboard,
+}
+
+/// The monitor's window.
+#[derive(Default)]
+struct Monitor {
+    open: bool,
+    /// Opened once by itself when the design drives the VGA connector.
+    shown_once: bool,
+    texture: Option<egui::TextureHandle>,
+    /// The frame in the texture.
+    frame: Option<Arc<vga::Screen>>,
+}
+
+/// The PS/2 keyboard: the computer's keys captured, or text typed.
+#[derive(Default)]
+struct Keyboard {
+    capture: bool,
+    text: String,
+    /// The modifiers held as last sent (Shift, Ctrl, Alt).
+    mods: [bool; 3],
+    /// The last bytes sent, for the window.
+    last: Vec<u8>,
 }
 
 impl Drop for EmulatorView {
@@ -80,7 +140,16 @@ impl EmulatorView {
         let path = src.bit.clone();
         let (s, ctx) = (shared.clone(), ctx.clone());
         std::thread::spawn(move || worker(src, &s, &ctx));
-        EmulatorView { path, shared, open: true, latched: 0 }
+        EmulatorView {
+            path,
+            shared,
+            open: true,
+            latched: 0,
+            pmods: pmods::Panel::default(),
+            monitor: Monitor::default(),
+            scope: scope::ScopeView::default(),
+            keyboard: Keyboard::default(),
+        }
     }
 
     pub fn show(&mut self, ctx: &egui::Context) {
@@ -89,17 +158,30 @@ impl EmulatorView {
         egui::Window::new(format!("Board emulator: {name}"))
             .id(egui::Id::new("emulator-window"))
             .open(&mut open)
-            .default_size([760.0, 740.0])
+            .default_size([780.0, 900.0])
             .resizable(true)
             .collapsible(true)
+            .vscroll(true)
             .show(ctx, |ui| self.contents(ui));
         self.open = open;
+        if !self.open {
+            return;
+        }
+        self.keyboard_capture(ctx);
+        self.monitor_window(ctx);
+        let info = match &self.shared.lock().unwrap_or_else(|e| e.into_inner()).status {
+            Status::Running { info, .. } => Some(info.clone()),
+            _ => None,
+        };
+        if let Some(info) = info {
+            self.scope.show(ctx, &self.shared, &info, &self.pmods.modules);
+        }
     }
 
     fn contents(&mut self, ui: &mut egui::Ui) {
         let shared = self.shared.clone();
         let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
-        match &sh.status {
+        let info = match &sh.status {
             Status::Loading => {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new());
@@ -114,9 +196,17 @@ impl EmulatorView {
                 );
                 return;
             }
-            Status::Running { .. } => {}
+            Status::Running { info, .. } => info.clone(),
+        };
+        if !self.pmods.ready {
+            self.pmods.modules = info.suggested;
+            self.pmods.ready = true;
         }
-        ui.horizontal(|ui| {
+        if info.drives >> open_nexys_core::emulate::HSYNC & 1 == 1 && !self.monitor.shown_once {
+            self.monitor.open = true;
+            self.monitor.shown_once = true;
+        }
+        ui.horizontal_wrapped(|ui| {
             let label = if sh.paused { "⏵ Run" } else { "⏸ Pause" };
             if ui.button(label).clicked() {
                 sh.paused = !sh.paused;
@@ -128,28 +218,48 @@ impl EmulatorView {
             {
                 sh.reset = true;
             }
-            ui.checkbox(&mut sh.real_time, "Limit to real time").on_hover_text(
-                "Never run faster than the board's 50 MHz clock (off: as fast as this computer can)",
+            ui.checkbox(&mut sh.real_time, "Real time").on_hover_text(
+                "Run at the board's 50 MHz (off: as fast as this computer can). A computer too slow \
+                 for real time drops what it cannot keep up with rather than falling further behind.",
             );
+            ui.separator();
+            ui.toggle_value(&mut self.monitor.open, "🖥 Monitor").on_hover_text("The VGA connector's monitor");
+            ui.toggle_value(&mut self.scope.open, "📈 Scope")
+                .on_hover_text("An oscilloscope on the board's pins");
+            let kb = ui.toggle_value(&mut self.keyboard.capture, "⌨ Keyboard").on_hover_text(
+                "Send this computer's keys to the PS/2 port (while no text field has the focus)",
+            );
+            if kb.changed() && !self.keyboard.capture {
+                self.release_modifiers(&mut sh);
+            }
         });
         ui.add_space(4.0);
         let frame = sh.frame.clone();
         let mut inputs = sh.inputs;
         let mut power = sh.power;
-        let Status::Running { board, .. } = &sh.status else { return };
-        let board = board.clone();
-        let held = self.board(ui, &board, &frame, &mut inputs, &mut power);
+        let held = self.board(ui, &info.board, &frame, &mut inputs, &mut power);
         sh.power = power;
         // A button counts as pressed while held with the mouse or latched by a right click.
         inputs.buttons = held | self.latched;
         sh.pressed |= inputs.buttons & !sh.inputs.buttons;
+        // The Pmods' modules and controls.
+        let before = self.pmods.modules;
+        let pm = self.pmods.ui(ui, &info, &frame, &mut sh);
+        for c in 0..4 {
+            sh.pmod_pressed[c] |= pm[c] & !sh.inputs.pmod[c];
+        }
+        inputs.pmod = pm;
+        if self.pmods.modules != before {
+            sh.modules = Some(self.pmods.modules);
+        }
         sh.inputs = inputs;
+        self.keyboard_ui(ui, &mut sh, &frame);
         ui.add_space(4.0);
-        if let Status::Running { seconds, rate, unmodeled, engine, .. } = &sh.status {
+        if let Status::Running { seconds, rate, .. } = &sh.status {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(format!(
                     "{} · {:.3} s simulated · {} · {:.2} M cycles/s",
-                    board.name,
+                    info.board.name,
                     seconds,
                     if !sh.power {
                         "powered off".to_string()
@@ -163,11 +273,11 @@ impl EmulatorView {
                     rate * CLOCK_HZ as f64 / 1e6,
                 ));
             });
-            ui.weak(engine.as_str());
-            if !unmodeled.is_empty() {
+            ui.weak(info.engine.as_str());
+            if !info.unmodeled.is_empty() {
                 ui.weak(format!(
                     "The design also reads {} (not on the board model: held at 0).",
-                    unmodeled.join(", ")
+                    info.unmodeled.join(", ")
                 ));
             }
             ui.weak(
@@ -176,6 +286,155 @@ impl EmulatorView {
         }
     }
 
+    /// The keyboard's row: what it sent, text to type.
+    fn keyboard_ui(&mut self, ui: &mut egui::Ui, sh: &mut Shared, f: &Frame) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("⌨ PS/2:");
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.keyboard.text)
+                    .hint_text("text to type")
+                    .desired_width(180.0),
+            );
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui
+                .button("Type")
+                .on_hover_text("Each character's key pressed and released, scan code set 2")
+                .clicked()
+                || enter
+            {
+                let b = ps2::type_text(&self.keyboard.text);
+                self.send(sh, &b);
+                self.keyboard.text.clear();
+            }
+            if self.keyboard.capture {
+                ui.colored_label(Color32::from_rgb(0xff, 0xc8, 0x3c), "capturing keys");
+            }
+            if !self.keyboard.last.is_empty() {
+                let hex: Vec<String> = self.keyboard.last.iter().map(|b| format!("{b:02X}")).collect();
+                ui.weak(format!("sent {}", hex.join(" ")));
+            }
+            if f.ps2_pending > 0 {
+                ui.weak(format!("({} bytes to go)", f.ps2_pending));
+            }
+        });
+    }
+
+    fn send(&mut self, sh: &mut Shared, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        sh.ps2.extend_from_slice(bytes);
+        self.keyboard.last = bytes.iter().rev().take(12).rev().copied().collect();
+    }
+
+    fn release_modifiers(&mut self, sh: &mut Shared) {
+        let names = ["Shift", "Ctrl", "Alt"];
+        let mut out = vec![];
+        for (k, held) in self.keyboard.mods.iter_mut().enumerate() {
+            if std::mem::take(held) {
+                out.extend(ps2::bytes(ps2::scancode(names[k]).unwrap(), true));
+            }
+        }
+        self.send(sh, &out);
+    }
+
+    /// The computer's keys to the PS/2 port, while capturing and no text field is focused.
+    fn keyboard_capture(&mut self, ctx: &egui::Context) {
+        if !self.keyboard.capture || ctx.memory(|m| m.focused().is_some()) {
+            return;
+        }
+        let mut out = vec![];
+        let mut mods = self.keyboard.mods;
+        ctx.input_mut(|i| {
+            let m = i.modifiers;
+            let now = [m.shift, m.ctrl, m.alt];
+            for k in 0..3 {
+                if now[k] != mods[k] {
+                    out.extend(ps2::bytes(ps2::scancode(["Shift", "Ctrl", "Alt"][k]).unwrap(), !now[k]));
+                }
+            }
+            mods = now;
+            i.events.retain(|e| {
+                let egui::Event::Key { key, pressed, .. } = e else { return true };
+                let Some(code) = key_name(*key).and_then(ps2::scancode) else { return true };
+                // (A repeat is the make code again, as the keyboard's typematic repeat.)
+                out.extend(ps2::bytes(code, !pressed));
+                false
+            });
+        });
+        self.keyboard.mods = mods;
+        if !out.is_empty() {
+            let shared = self.shared.clone();
+            let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
+            self.send(&mut sh, &out);
+        }
+    }
+
+    fn monitor_window(&mut self, ctx: &egui::Context) {
+        if !self.monitor.open {
+            return;
+        }
+        let (screen, status) = {
+            let sh = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            (sh.frame.vga.clone(), sh.frame.vga_status.clone())
+        };
+        let changed = match (&screen, &self.monitor.frame) {
+            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+            (a, b) => a.is_some() != b.is_some(),
+        };
+        if changed || self.monitor.texture.is_none() {
+            let rgb: Vec<u8> = match &screen {
+                Some(s) => s.rgb.iter().flatten().copied().collect(),
+                None => vec![0; vga::W * vga::H * 3],
+            };
+            let img = egui::ColorImage::from_rgb([vga::W, vga::H], &rgb);
+            match &mut self.monitor.texture {
+                Some(t) => t.set(img, egui::TextureOptions::NEAREST),
+                None => {
+                    self.monitor.texture =
+                        Some(ctx.load_texture("emulator-vga", img, egui::TextureOptions::NEAREST))
+                }
+            }
+            self.monitor.frame = screen.clone();
+        }
+        let mut open = self.monitor.open;
+        egui::Window::new("VGA monitor")
+            .id(egui::Id::new("emulator-vga-window"))
+            .open(&mut open)
+            .default_size([660.0, 540.0])
+            .resizable(true)
+            .show(ctx, |ui| {
+                let avail = ui.available_size() - Vec2::new(0.0, 24.0);
+                let k = (avail.x / vga::W as f32).min(avail.y / vga::H as f32).max(0.5);
+                let size = Vec2::new(vga::W as f32, vga::H as f32) * k;
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                let p = ui.painter_at(rect);
+                p.rect_filled(rect.expand(6.0), 6.0, rgb(0x1c1c1c));
+                if let Some(t) = &self.monitor.texture {
+                    p.image(
+                        t.id(),
+                        rect,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+                if screen.is_none() {
+                    // The monitor's own message, as a real one shows it.
+                    p.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        status.text(),
+                        FontId::proportional(14.0 * k.min(2.0)),
+                        Color32::from_rgb(0xdd, 0xdd, 0xdd),
+                    );
+                }
+                ui.horizontal(|ui| {
+                    ui.weak(status.text());
+                    ui.weak(format!("· shown at {}×{}", vga::W, vga::H));
+                });
+            });
+        self.monitor.open = open;
+    }
     /// Draw the board and handle clicks. Returns the buttons held with the mouse.
     fn board(
         &mut self,
@@ -190,6 +449,14 @@ impl EmulatorView {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(W, H) * s, Sense::hover());
         let d = Draw { p: ui.painter_at(rect), o: rect.min, s };
         art(&d, b);
+        // The modules on the Pmod connectors, under their names.
+        for (k, m) in self.pmods.modules.iter().enumerate() {
+            let names: Vec<&str> =
+                m.iter().filter(|m| **m != Module::None).map(|m| pmods::short(*m)).collect();
+            if !names.is_empty() {
+                d.text(pmod_x(k) + 52.0, 100.0, &names.join(" · "), 8.0, Anchor::Middle, rgb(0xffc83c));
+            }
+        }
 
         // The power switch, upright beside the 5 V jack (on up), its LED beside it.
         let r = d.rect(POWER.0 - 8.0, POWER.1 - 18.0, 16.0, 36.0);
@@ -568,6 +835,23 @@ fn digit(p: &egui::Painter, o: Pos2, s: f32, d: Option<&Digit>) {
     p.circle_filled(o + Vec2::new(39.0, 58.0) * s, 3.2 * s, col(d.map(|d| d.dp).unwrap_or(0.0)));
 }
 
+/// A key's name as [`ps2::scancode`] knows it.
+fn key_name(k: egui::Key) -> Option<&'static str> {
+    use egui::Key as K;
+    Some(match k {
+        K::ArrowUp => "ArrowUp",
+        K::ArrowDown => "ArrowDown",
+        K::ArrowLeft => "ArrowLeft",
+        K::ArrowRight => "ArrowRight",
+        K::Plus => "Equals",
+        K::Colon => "Semicolon",
+        K::Pipe => "Backslash",
+        K::Questionmark => "Slash",
+        // (Letters, digits, F-keys and the other named keys: as egui names them.)
+        k => k.name(),
+    })
+}
+
 /// The emulator for a source, and a line saying what it runs.
 fn load(src: Source) -> Result<(Emulator, String), String> {
     let why = match src.sources {
@@ -602,13 +886,33 @@ fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
             return;
         }
     };
-    let board = emu.board.clone();
+    let suggested = emu.suggested_modules();
+    emu.set_modules(suggested);
+    let info = Arc::new(Info {
+        board: emu.board.clone(),
+        engine,
+        unmodeled: emu.unmodeled.clone(),
+        drives: emu.drives(),
+        reads: emu.reads(),
+        out_ports: (0..open_nexys_core::emulate::OUTPUTS)
+            .map(|i| emu.output_port(i).map(String::from))
+            .collect(),
+        in_ports: (0..open_nexys_core::emulate::INPUTS)
+            .map(|i| emu.input_port(i).map(String::from))
+            .collect(),
+        suggested,
+    });
     let mut off = false;
-    let unmodeled = emu.unmodeled.clone();
+    // Cycles the board's clock owes (real time), the last time they were counted.
+    let mut owed = 0.0f64;
+    let mut last = Instant::now();
     let mut chunk: u64 = 20_000;
     let mut rate = 0.0;
+    let mut prev_end = Instant::now();
+    let status =
+        |emu: &Emulator, rate: f64| Status::Running { info: info.clone(), seconds: emu.seconds(), rate };
     loop {
-        let (inputs, paused, real_time) = {
+        let (inputs, paused, real_time, scope) = {
             let mut s = lock();
             if s.stop {
                 return;
@@ -623,48 +927,78 @@ fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
             } else if std::mem::take(&mut off) {
                 emu.reset();
             }
+            if let Some(m) = s.modules.take() {
+                emu.set_modules(m);
+            }
+            if !s.ps2.is_empty() {
+                emu.ps2_send(&std::mem::take(&mut s.ps2));
+            }
+            for (c, r, n) in std::mem::take(&mut s.turns) {
+                emu.turn_encoder(c, r, n);
+            }
+            // (Nothing recorded while the scope is closed or stopped.)
+            emu.set_probes(if s.scope.is_some() { s.probes } else { [Probe::Off; CHANNELS] });
             let mut inputs = s.inputs;
             inputs.buttons |= std::mem::take(&mut s.pressed);
-            (inputs, s.paused || off, s.real_time)
+            for c in 0..4 {
+                inputs.pmod[c] |= std::mem::take(&mut s.pmod_pressed[c]);
+            }
+            (inputs, s.paused || off, s.real_time, s.scope)
         };
         if paused {
-            lock().status = Status::Running {
-                board: Box::new(board.clone()),
-                engine: engine.clone(),
-                seconds: emu.seconds(),
-                rate: 0.0,
-                unmodeled: unmodeled.clone(),
-            };
+            lock().status = status(&emu, 0.0);
+            owed = 0.0;
+            last = Instant::now();
+            prev_end = last;
             std::thread::sleep(Duration::from_millis(30));
             continue;
         }
-        let cycles = if real_time { chunk.min(CLOCK_HZ / 30) } else { chunk };
         let t = Instant::now();
+        let cycles = if real_time {
+            // What the clock owes since the last chunk (at most a quarter of a second's).
+            owed += t.duration_since(last).as_secs_f64().min(0.25) * CLOCK_HZ as f64;
+            last = t;
+            let n = (owed as u64).min(chunk);
+            if n < 1000 {
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
+            n
+        } else {
+            chunk
+        };
         // (A skipped stretch may run a little past the chunk: pace by what ran.)
         let frame = emu.run_about(cycles, inputs);
-        let cycles = frame.cycles;
+        let ran = frame.cycles;
         let busy = t.elapsed().as_secs_f64().max(1e-6);
-        // About 1/30 s of work per frame, whatever this computer's speed.
-        chunk = ((cycles as f64 / busy / 30.0) as u64).clamp(1_000, 20_000_000);
+        // About 1/30 s of work per chunk, whatever this computer's speed.
+        chunk = ((ran as f64 / busy / 30.0) as u64).clamp(1_000, 20_000_000);
         if real_time {
-            let want = cycles as f64 / CLOCK_HZ as f64;
-            if want > busy {
-                std::thread::sleep(Duration::from_secs_f64(want - busy));
+            owed -= ran as f64;
+            // Could not keep up: the backlog is dropped (behind real time, not further behind).
+            if owed > chunk as f64 {
+                owed = 0.0;
+            }
+            owed = owed.max(-(CLOCK_HZ as f64) / 30.0);
+            // Ahead: wait for the clock.
+            let ahead = -owed / CLOCK_HZ as f64;
+            if ahead > 0.002 {
+                std::thread::sleep(Duration::from_secs_f64(ahead.min(0.05)));
             }
         }
-        let wall = t.elapsed().as_secs_f64().max(1e-6);
-        let now = cycles as f64 / CLOCK_HZ as f64 / wall;
+        // The rate: cycles run over the time since the last chunk (its waits too).
+        let wall = prev_end.elapsed().as_secs_f64().max(1e-6);
+        prev_end = Instant::now();
+        let now = ran as f64 / CLOCK_HZ as f64 / wall;
         rate = if rate == 0.0 { now } else { rate * 0.8 + now * 0.2 };
+        let capture = scope.map(|r| emu.scope_capture(&r));
         {
             let mut s = lock();
             s.frame = frame;
-            s.status = Status::Running {
-                board: Box::new(board.clone()),
-                engine: engine.clone(),
-                seconds: emu.seconds(),
-                rate,
-                unmodeled: unmodeled.clone(),
-            };
+            s.status = status(&emu, rate);
+            if capture.is_some() {
+                s.capture = capture;
+            }
         }
         ctx.request_repaint();
     }

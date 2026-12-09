@@ -1,0 +1,16 @@
+NET "clk" LOC = "B8";
+NET "ps2c" LOC = "R12"; NET "ps2d" LOC = "P11";
+NET "led<0>" LOC = "J14"; NET "led<1>" LOC = "J15"; NET "led<2>" LOC = "K15"; NET "led<3>" LOC = "K14";
+NET "led<4>" LOC = "E17"; NET "led<5>" LOC = "P15"; NET "led<6>" LOC = "F4";  NET "led<7>" LOC = "R4";
+NET "red<0>" LOC = "R9"; NET "red<1>" LOC = "T8"; NET "red<2>" LOC = "R8";
+NET "grn<0>" LOC = "N8"; NET "grn<1>" LOC = "P8"; NET "grn<2>" LOC = "P6";
+NET "blu<0>" LOC = "U5"; NET "blu<1>" LOC = "U4";
+NET "hs" LOC = "T4"; NET "vs" LOC = "U3";
+# PmodKYPD on JA: COL4..COL1 on JA1..JA4, ROW4..ROW1 on JA7..JA10.
+NET "col<3>" LOC = "L15"; NET "col<2>" LOC = "K12"; NET "col<1>" LOC = "L17"; NET "col<0>" LOC = "M15";
+NET "row<3>" LOC = "K13"; NET "row<2>" LOC = "L16"; NET "row<1>" LOC = "M14"; NET "row<0>" LOC = "M16";
+# PmodENC on JB's top row.
+NET "enca" LOC = "M13"; NET "encb" LOC = "R18";
+# PmodLEDs on JC.
+NET "key<0>" LOC = "G15"; NET "key<1>" LOC = "J16"; NET "key<2>" LOC = "G13"; NET "key<3>" LOC = "H16";
+NET "count<0>" LOC = "H15"; NET "count<1>" LOC = "F14"; NET "count<2>" LOC = "G16"; NET "count<3>" LOC = "J12";

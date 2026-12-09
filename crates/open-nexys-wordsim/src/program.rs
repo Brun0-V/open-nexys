@@ -192,6 +192,10 @@ pub struct Ff {
     /// Per-bit asynchronous set and clear (`$dffsr`): the slots and their polarity.
     pub set: Option<(Slot, bool)>,
     pub clr: Option<(Slot, bool)>,
+    /// The keys its next value depends on (`u64::MAX`: fire it every edge). With none of
+    /// them changed since its domain's last edge, the edge gives the value it has already
+    /// (Silinx's quiet flip-flops): the main clock's edges skip it.
+    pub deps: u64,
 }
 
 /// A synchronous memory read port.
@@ -295,6 +299,18 @@ impl Port {
     }
 }
 
+/// Bits of the outputs read as one number: runs of (output, first bit, length, position).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Group {
+    pub runs: Vec<(usize, u8, u8, u8)>,
+    pub bits: u8,
+    /// Its first count in the counts buffer (`1 << bits` of them).
+    pub base: usize,
+}
+
+/// Bits per watch group at most.
+pub const GROUP_BITS: usize = 12;
+
 /// A key's bits in a state slot: (mask, its bit in `changed`, the key's index).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
@@ -329,6 +345,15 @@ pub struct Program {
     /// Terms counted by [`crate::Sim::run`]: the cycles in which every (output, bit, level)
     /// of the term held.
     pub watch: Vec<Vec<(usize, u8, bool)>>,
+    /// The watch terms' bits in groups of a few: the machine code counts the cycles of each
+    /// value of a group's bits (one addition per change of the outputs, whatever the number
+    /// of terms), the terms' counts are read from those.
+    pub groups: Vec<Group>,
+    /// Per watch term: its group, and the value its bits must have there (mask, value).
+    pub term_group: Vec<(usize, u64, u64)>,
+    /// The bits of the keys that change most cycles: what reads them is never guarded, and
+    /// the main clock's edges do not mark them (they set all of them instead).
+    pub hot: u64,
     /// Per slot, the keys in it.
     pub marks: Vec<Vec<Mark>>,
     pub keys: usize,

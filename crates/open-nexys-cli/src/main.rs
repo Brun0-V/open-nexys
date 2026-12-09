@@ -1089,7 +1089,7 @@ fn cmd_emulate(args: EmulateArgs) -> Result<ExitCode, String> {
     let started = std::time::Instant::now();
     // The last 20 ms is what the eye would see: earlier windows only advance the design.
     let window = cycles.min(CLOCK_HZ / 50);
-    let inputs = Inputs { switches: args.sw, buttons };
+    let inputs = Inputs { switches: args.sw, buttons, ..Default::default() };
     emu.run(cycles - window, inputs);
     let f = emu.run(window, inputs);
     let secs = started.elapsed().as_secs_f64();

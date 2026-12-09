@@ -19,6 +19,7 @@ pub mod program;
 use std::sync::Arc;
 
 pub use compile::Options;
+pub use interp::TraceCb;
 use interp::{Eval, Interp, State};
 use program::Program;
 
@@ -63,7 +64,7 @@ impl Sim {
         let p = Arc::new(c.program.clone());
         let mut st = State::new(&p);
         st.profile = Some(vec![0; n]);
-        if st.reset(&p).is_ok() && st.run(&p, &Interp, PROFILE).is_ok() {
+        if st.reset(&p).is_ok() && st.run(&p, &Interp, PROFILE, None).is_ok() {
             let counts = st.profile.take().unwrap();
             if n > 64 {
                 let mut by: Vec<usize> = (0..n).collect();
@@ -127,19 +128,44 @@ impl Sim {
 
     /// Run `n` cycles, adding to the watch terms' counts ([`Options::watch`]).
     pub fn run(&mut self, n: u64) -> Result<(), String> {
+        self.run_traced(n, None).map(|_| ())
+    }
+
+    /// Run `n` cycles, calling `trace` back when a traced output bit changes
+    /// ([`Sim::set_trace`]); it may stop the run early: the cycles run.
+    pub fn run_traced(&mut self, n: u64, trace: Option<&mut TraceCb<'_>>) -> Result<u64, String> {
         match &self.jit {
-            Some(j) => j.run(&mut self.st, n),
+            Some(j) => j.run(&mut self.st, n, trace),
             None => {
                 let e: &dyn Eval = &Interp;
-                self.st.run(&self.p, e, n)
+                self.st.run(&self.p, e, n, trace)
             }
         }
+    }
+
+    /// Report the changes of these bits of output `i` to [`Sim::run_traced`]'s callback.
+    pub fn set_trace(&mut self, i: usize, mask: u64) {
+        self.st.tmask[i] = mask;
     }
 
     /// The cycles each watch term held since the last call.
     pub fn take_counts(&mut self) -> Vec<u64> {
         let n = self.st.watched.len();
-        std::mem::replace(&mut self.st.watched, vec![0; n])
+        let mut counts = std::mem::replace(&mut self.st.watched, vec![0; n]);
+        for g in &self.p.groups {
+            for idx in 0..1usize << g.bits {
+                let c = std::mem::take(&mut self.st.hist[g.base + idx]);
+                if c == 0 {
+                    continue;
+                }
+                for (t, &(tg, m, v)) in self.p.term_group.iter().enumerate() {
+                    if std::ptr::eq(&self.p.groups[tg], g) && idx as u64 & m == v {
+                        counts[t] += c;
+                    }
+                }
+            }
+        }
+        counts
     }
 
     /// The value of a slot (tests).

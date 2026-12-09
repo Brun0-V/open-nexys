@@ -36,7 +36,7 @@ fn pwm_leds_show_their_duty_cycle() {
     assert_eq!(emu.board.name, "Nexys 2 500K");
     // Two full PWM periods (256 steps of 256 cycles).
     let t = std::time::Instant::now();
-    let f = emu.run(2 * 65536, Inputs { switches: 0x40, buttons: 0 });
+    let f = emu.run(2 * 65536, Inputs { switches: 0x40, buttons: 0, ..Default::default() });
     eprintln!("{} cycles/s", (2.0 * 65536.0 / t.elapsed().as_secs_f64()) as u64);
     for (i, &b) in f.leds[..7].iter().enumerate() {
         let want = (i + 1) as f32 / 8.0;
@@ -58,7 +58,7 @@ fn multiplexed_display_buttons_and_persistence() {
     let dp: Vec<f32> = f.digits.iter().map(|d| d.unwrap().dp).collect();
     assert_eq!(dp, [1.0, 0.0, 0.0, 0.0], "DP on AN0 only");
     // Holding BTN0 shows SW's nibbles on the right two digits.
-    let f = emu.run(65536, Inputs { switches: 0xa5, buttons: 1 });
+    let f = emu.run(65536, Inputs { switches: 0xa5, buttons: 1, ..Default::default() });
     assert_eq!(shown(&f), "12A5");
     // A short window that lights only AN1 keeps what the others showed.
     emu.run(65536 - emu.cycle() % 65536 + 16384 + 100, Inputs::default());
@@ -90,7 +90,7 @@ fn skipping_gives_the_same_frames() {
             (250_000, 0x81, 0),
         ];
         for (i, &(n, switches, buttons)) in steps.iter().enumerate() {
-            let inputs = Inputs { switches, buttons };
+            let inputs = Inputs { switches, buttons, ..Default::default() };
             let (a, b) = (fast.run(n, inputs), slow.run(n, inputs));
             assert_eq!(a, b, "{name}, run {i}");
             if i == 4 {
@@ -113,7 +113,9 @@ fn real_time() {
         let t = std::time::Instant::now();
         let mut cycles = 0;
         while cycles < 50_000_000 {
-            cycles += emu.run_about(50_000_000 / 30, Inputs { switches: 0x5a, buttons: 0 }).cycles;
+            cycles += emu
+                .run_about(50_000_000 / 30, Inputs { switches: 0x5a, buttons: 0, ..Default::default() })
+                .cycles;
         }
         let wall = t.elapsed().as_secs_f64();
         eprintln!(
@@ -131,7 +133,7 @@ fn speed() {
         let mut emu = Emulator::from_bytes(&build(name)).unwrap();
         emu.run(1000, Inputs::default());
         let t = std::time::Instant::now();
-        emu.run(2_000_000, Inputs { switches: 0x5a, buttons: 0 });
+        emu.run(2_000_000, Inputs { switches: 0x5a, buttons: 0, ..Default::default() });
         eprintln!("{name}: {:?} nodes/ffs, {:.2} M cycles/s", emu.stats(), 2.0 / t.elapsed().as_secs_f64());
     }
 }
@@ -157,13 +159,13 @@ fn netlist_and_bitstream_agree() {
         assert_eq!(words.engine(), "netlist");
         let runs: [(u64, Inputs); 8] = [
             (1, Inputs::default()),
-            (700, Inputs { switches: 0x5a, buttons: 0 }),
-            (3000, Inputs { switches: 0x5a, buttons: 1 }),
-            (513, Inputs { switches: 0x13, buttons: 2 }),
-            (2000, Inputs { switches: 0xff, buttons: 4 }),
-            (17, Inputs { switches: 0x80, buttons: 7 }),
-            (5000, Inputs { switches: 0x01, buttons: 0 }),
-            (999, Inputs { switches: 0x3c, buttons: 3 }),
+            (700, Inputs { switches: 0x5a, buttons: 0, ..Default::default() }),
+            (3000, Inputs { switches: 0x5a, buttons: 1, ..Default::default() }),
+            (513, Inputs { switches: 0x13, buttons: 2, ..Default::default() }),
+            (2000, Inputs { switches: 0xff, buttons: 4, ..Default::default() }),
+            (17, Inputs { switches: 0x80, buttons: 7, ..Default::default() }),
+            (5000, Inputs { switches: 0x01, buttons: 0, ..Default::default() }),
+            (999, Inputs { switches: 0x3c, buttons: 3, ..Default::default() }),
         ];
         for (k, &(n, inputs)) in runs.iter().enumerate() {
             let a = gates.run(n, inputs);
@@ -172,8 +174,8 @@ fn netlist_and_bitstream_agree() {
         }
         gates.reset();
         words.reset();
-        let a = gates.run(4096, Inputs { switches: 0x21, buttons: 0 });
-        let b = words.run(4096, Inputs { switches: 0x21, buttons: 0 });
+        let a = gates.run(4096, Inputs { switches: 0x21, buttons: 0, ..Default::default() });
+        let b = words.run(4096, Inputs { switches: 0x21, buttons: 0, ..Default::default() });
         assert_eq!(a, b, "{name} after reset");
     }
 }
@@ -188,7 +190,7 @@ fn netlist_display() {
     let f = emu.run(10_000_000, Inputs::default());
     eprintln!("sevenseg: {:.2}x real time", 0.2 / t.elapsed().as_secs_f64());
     assert_eq!(shown(&f), "1234");
-    let f = emu.run(65536, Inputs { switches: 0xa5, buttons: 1 });
+    let f = emu.run(65536, Inputs { switches: 0xa5, buttons: 1, ..Default::default() });
     assert_eq!(shown(&f), "12A5");
 }
 
@@ -200,7 +202,7 @@ fn netlist_real_time() {
         let mut emu = from_netlist(name);
         let t = std::time::Instant::now();
         for _ in 0..50 {
-            emu.run_about(1_000_000, Inputs { switches: 0x5a, buttons: 0 });
+            emu.run_about(1_000_000, Inputs { switches: 0x5a, buttons: 0, ..Default::default() });
         }
         eprintln!("{name}: {:.2}x real time", 1.0 / t.elapsed().as_secs_f64());
     }

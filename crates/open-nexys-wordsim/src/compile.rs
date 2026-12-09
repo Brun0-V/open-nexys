@@ -564,7 +564,19 @@ pub(crate) fn compile(json: &Value, top: &str, opts: &Options) -> Result<Compile
             } else {
                 let clk = *conn(c, "CLK")?.first().ok_or("a register without a clock")?;
                 let pol = param(c, "CLK_POLARITY").unwrap_or(1) & 1 == 1;
-                let ff = Ff { q, w, d, en, srst, ce_over_srst: ty == "$sdffce", arst, aload, set, clr };
+                let ff = Ff {
+                    q,
+                    w,
+                    d,
+                    en,
+                    srst,
+                    ce_over_srst: ty == "$sdffce",
+                    arst,
+                    aload,
+                    set,
+                    clr,
+                    deps: u64::MAX,
+                };
                 // A register clocked by a constant never changes.
                 if !matches!(clk, B::C(_)) {
                     doms.get(clk_of(clk, pol)).ffs.push(ff);
@@ -798,6 +810,19 @@ pub(crate) fn compile(json: &Value, top: &str, opts: &Options) -> Result<Compile
             AsyncKind::Latch { en, d } => extra.extend([en.slot, *d]),
         }
     }
+    // What the main clock's registers read directly (an input, another register): its
+    // changes say when they are no longer quiet ([`Ff::deps`]).
+    for ff in doms.main_pos.ffs.iter().chain(&doms.main_neg.ffs) {
+        extra.push(ff.d);
+        extra.extend(ff.en.map(|c| c.slot));
+        extra.extend(ff.srst.map(|(c, _)| c.slot));
+        extra.extend(ff.arst.map(|(c, _)| c.slot));
+        if let Some((c, ad)) = ff.aload {
+            extra.extend([c.slot, ad]);
+        }
+        extra.extend(ff.set.map(|x| x.0));
+        extra.extend(ff.clr.map(|x| x.0));
+    }
     for s in extra {
         key(s, mask(cx.widths[s as usize] as u32), &cx.kinds);
     }
@@ -825,6 +850,9 @@ pub(crate) fn compile(json: &Value, top: &str, opts: &Options) -> Result<Compile
         out_mask: 0,
         marks: vec![vec![]; n],
         watch: vec![],
+        groups: vec![],
+        term_group: vec![],
+        hot: 0,
         keys: keys.len(),
         stats: Stats { cells: cells.len(), ops: comb.len(), registers, memories: 0, guards: 0 },
     };
@@ -845,6 +873,7 @@ pub(crate) fn compile(json: &Value, top: &str, opts: &Options) -> Result<Compile
         }
         c.program.watch.push(t);
     }
+    group_watch(&mut c.program);
     c.program.stats.memories = c.program.mems.len();
     c.program.toggle = c.program.clock.is_some_and(|clk| {
         !c.program.neg.is_empty()
@@ -853,6 +882,73 @@ pub(crate) fn compile(json: &Value, top: &str, opts: &Options) -> Result<Compile
             || c.program.clocks.iter().any(|k| k.slot == clk)
     });
     Ok(c)
+}
+
+/// Put the watch terms' bits in groups of at most [`GROUP_BITS`], each term's in one.
+fn group_watch(p: &mut Program) {
+    let mut sets: Vec<Vec<(usize, u8)>> = vec![];
+    let mut of_term = vec![];
+    for term in &p.watch {
+        let mut bits: Vec<(usize, u8)> = term.iter().map(|&(o, b, _)| (o, b)).collect();
+        bits.sort_unstable();
+        bits.dedup();
+        let fits = |s: &Vec<(usize, u8)>| {
+            let extra = bits.iter().filter(|b| !s.contains(b)).count();
+            s.len() + extra <= GROUP_BITS
+        };
+        let g = match sets.iter().position(fits) {
+            Some(g) => g,
+            None => {
+                sets.push(vec![]);
+                sets.len() - 1
+            }
+        };
+        for b in bits {
+            if !sets[g].contains(&b) {
+                sets[g].push(b);
+            }
+        }
+        of_term.push(g);
+    }
+    let mut base = 0;
+    p.groups = sets
+        .iter_mut()
+        .map(|s| {
+            s.sort_unstable();
+            // Consecutive bits of an output in one run.
+            let mut runs: Vec<(usize, u8, u8, u8)> = vec![];
+            for (pos, &(o, b)) in s.iter().enumerate() {
+                match runs.last_mut() {
+                    Some(r) if r.0 == o && r.1 + r.2 == b => r.2 += 1,
+                    _ => runs.push((o, b, 1, pos as u8)),
+                }
+            }
+            let g = Group { runs, bits: s.len() as u8, base };
+            base += 1 << s.len();
+            g
+        })
+        .collect();
+    p.term_group = p
+        .watch
+        .iter()
+        .zip(&of_term)
+        .map(|(term, &g)| {
+            let (mut m, mut v) = (0, 0);
+            for &(o, b, level) in term {
+                let pos = sets[g].iter().position(|&x| x == (o, b)).unwrap();
+                m |= 1 << pos;
+                v |= (level as u64) << pos;
+            }
+            (g, m, v)
+        })
+        .collect();
+}
+
+impl Program {
+    /// The size of the group counts buffer.
+    pub fn group_counts(&self) -> usize {
+        self.groups.iter().map(|g| 1usize << g.bits).sum()
+    }
 }
 
 impl Compiled {
@@ -923,6 +1019,28 @@ impl Compiled {
         p.out_mask = p.outputs.iter().fold(0, |a, o| a | sm(o.slot));
         for c in p.clocks.iter_mut() {
             c.mask = sm(c.slot);
+        }
+        p.hot = hot;
+        // Each main-clock register's keys: what its next value is made of.
+        let ctl = |c: &Option<Ctl>| c.map_or(0, |c| sm(c.slot));
+        let deps = |ff: &Ff| {
+            let m = sm(ff.d)
+                | ctl(&ff.en)
+                | ctl(&ff.srst.map(|x| x.0))
+                | ctl(&ff.arst.map(|x| x.0))
+                | ff.aload.map_or(0, |(c, ad)| sm(c.slot) | sm(ad))
+                | ff.set.map_or(0, |x| sm(x.0))
+                | ff.clr.map_or(0, |x| sm(x.0));
+            if m & hot != 0 {
+                u64::MAX
+            } else {
+                m
+            }
+        };
+        for dom in [&mut p.pos, &mut p.neg] {
+            for i in 0..dom.ffs.len() {
+                dom.ffs[i].deps = deps(&dom.ffs[i]);
+            }
         }
         for a in p.asyncs.iter_mut() {
             a.mask = match &a.kind {

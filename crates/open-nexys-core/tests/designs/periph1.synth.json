@@ -1,0 +1,5951 @@
+{
+  "creator": "Yosys 0.71+140 (git sha1 0aea618d4, Release, Clang /usr/bin/clang++ 21.1.8)",
+  "modules": {
+    "periph1": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "periph1.v:4.1-71.10"
+      },
+      "ports": {
+        "clk": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "ps2c": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "ps2d": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "led": {
+          "direction": "output",
+          "bits": [ 5, 6, 7, 8, 9, 10, 11, 12 ]
+        },
+        "red": {
+          "direction": "output",
+          "bits": [ 13, 14, 15 ]
+        },
+        "grn": {
+          "direction": "output",
+          "bits": [ 16, 17, 18 ]
+        },
+        "blu": {
+          "direction": "output",
+          "bits": [ 19, 20 ]
+        },
+        "hs": {
+          "direction": "output",
+          "bits": [ 21 ]
+        },
+        "vs": {
+          "direction": "output",
+          "bits": [ 22 ]
+        },
+        "col": {
+          "direction": "output",
+          "bits": [ 23, 24, 25, 26 ]
+        },
+        "row": {
+          "direction": "input",
+          "bits": [ 27, 28, 29, 30 ]
+        },
+        "enca": {
+          "direction": "input",
+          "bits": [ 31 ]
+        },
+        "encb": {
+          "direction": "input",
+          "bits": [ 32 ]
+        },
+        "key": {
+          "direction": "output",
+          "bits": [ 33, 34, 35, 36 ]
+        },
+        "count": {
+          "direction": "output",
+          "bits": [ 37, 38, 39, 40 ]
+        }
+      },
+      "cells": {
+        "$abc$23296$lut$aiger$o106": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0001000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 41 ],
+            "I1": [ 42 ],
+            "I2": [ 43 ],
+            "I3": [ 44 ],
+            "O": [ 45 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o109": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000000010000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 46 ],
+            "I1": [ 47 ],
+            "I2": [ 48 ],
+            "I3": [ 49 ],
+            "O": [ 50 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o112": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 51 ],
+            "I1": [ 52 ],
+            "O": [ 53 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o114": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0100000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 41 ],
+            "I1": [ 42 ],
+            "I2": [ 43 ],
+            "I3": [ 44 ],
+            "O": [ 54 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o115": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00000111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 41 ],
+            "I1": [ 44 ],
+            "I2": [ 54 ],
+            "O": [ 55 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o117": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00000001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 46 ],
+            "I1": [ 47 ],
+            "I2": [ 56 ],
+            "O": [ 57 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o121": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 58 ],
+            "I1": [ 59 ],
+            "O": [ 60 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o139": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0010"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 61 ],
+            "I1": [ 62 ],
+            "O": [ 59 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o142": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000100000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 63 ],
+            "I1": [ 64 ],
+            "I2": [ 65 ],
+            "I3": [ 66 ],
+            "O": [ 67 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o145": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000010000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 68 ],
+            "I1": [ 69 ],
+            "I2": [ 70 ],
+            "I3": [ 71 ],
+            "O": [ 72 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o148": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0100"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 73 ],
+            "I1": [ 74 ],
+            "O": [ 75 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o149": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 73 ],
+            "I1": [ 74 ],
+            "O": [ 76 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o151": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000011100001111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 63 ],
+            "I1": [ 64 ],
+            "I2": [ 65 ],
+            "I3": [ 66 ],
+            "O": [ 77 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o153": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000100000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 68 ],
+            "I1": [ 69 ],
+            "I2": [ 70 ],
+            "I3": [ 71 ],
+            "O": [ 78 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o154": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00000111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 70 ],
+            "I1": [ 71 ],
+            "I2": [ 78 ],
+            "O": [ 79 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o156": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 73 ],
+            "I1": [ 74 ],
+            "O": [ 80 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o162": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000000000001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 46 ],
+            "I1": [ 47 ],
+            "I2": [ 48 ],
+            "I3": [ 49 ],
+            "O": [ 81 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o168": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000100000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 68 ],
+            "I1": [ 69 ],
+            "I2": [ 70 ],
+            "I3": [ 71 ],
+            "O": [ 82 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o172": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00001000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 63 ],
+            "I1": [ 64 ],
+            "I2": [ 83 ],
+            "O": [ 84 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o175": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0001000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 68 ],
+            "I1": [ 69 ],
+            "I2": [ 70 ],
+            "I3": [ 71 ],
+            "O": [ 85 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o176": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "1110000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 68 ],
+            "I1": [ 69 ],
+            "I2": [ 70 ],
+            "I3": [ 71 ],
+            "O": [ 86 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o21": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0010000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 87 ],
+            "I1": [ 88 ],
+            "I2": [ 89 ],
+            "I3": [ 90 ],
+            "O": [ 91 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o22": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "10000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 92 ],
+            "I1": [ 93 ],
+            "I2": [ 94 ],
+            "O": [ 90 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o308": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0110000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 42 ],
+            "I1": [ 95 ],
+            "I2": [ 96 ],
+            "I3": [ 97 ],
+            "O": [ 98 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o321": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0110000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 43 ],
+            "I1": [ 95 ],
+            "I2": [ 96 ],
+            "I3": [ 97 ],
+            "O": [ 99 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o339": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0110000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 41 ],
+            "I1": [ 95 ],
+            "I2": [ 96 ],
+            "I3": [ 97 ],
+            "O": [ 100 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o34": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00100000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 101 ],
+            "I1": [ 102 ],
+            "I2": [ 103 ],
+            "O": [ 104 ]
+          }
+        },
+        "$abc$23296$lut$aiger$o8": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0100"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 105 ],
+            "I1": [ 106 ],
+            "O": [ 107 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$215": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "10000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 108 ],
+            "I1": [ 51 ],
+            "I2": [ 52 ],
+            "O": [ 94 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$218": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000010000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 46 ],
+            "I1": [ 47 ],
+            "I2": [ 48 ],
+            "I3": [ 49 ],
+            "O": [ 93 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$221": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000001000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 41 ],
+            "I1": [ 42 ],
+            "I2": [ 43 ],
+            "I3": [ 44 ],
+            "O": [ 92 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$226": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000000000010"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 68 ],
+            "I1": [ 71 ],
+            "I2": [ 63 ],
+            "I3": [ 64 ],
+            "O": [ 89 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$230": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000000100000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 69 ],
+            "I1": [ 70 ],
+            "I2": [ 65 ],
+            "I3": [ 66 ],
+            "O": [ 87 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$237": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0001000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 109 ],
+            "I1": [ 110 ],
+            "I2": [ 111 ],
+            "I3": [ 112 ],
+            "O": [ 58 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$241": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000000000001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 113 ],
+            "I1": [ 114 ],
+            "I2": [ 115 ],
+            "I3": [ 116 ],
+            "O": [ 117 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$243": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00010000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 118 ],
+            "I1": [ 119 ],
+            "I2": [ 117 ],
+            "O": [ 103 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$246": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "1000000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 120 ],
+            "I1": [ 121 ],
+            "I2": [ 122 ],
+            "I3": [ 123 ],
+            "O": [ 102 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$249": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000000000000010"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 124 ],
+            "I1": [ 125 ],
+            "I2": [ 126 ],
+            "I3": [ 127 ],
+            "O": [ 101 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$255": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0100000000000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 120 ],
+            "I1": [ 121 ],
+            "I2": [ 122 ],
+            "I3": [ 123 ],
+            "O": [ 128 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$256": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 128 ],
+            "I1": [ 129 ],
+            "O": [ 130 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$258": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "01000000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 121 ],
+            "I1": [ 122 ],
+            "I2": [ 123 ],
+            "O": [ 131 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$260": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00100000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 121 ],
+            "I1": [ 122 ],
+            "I2": [ 123 ],
+            "O": [ 132 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$267": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000011010001111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 133 ],
+            "I1": [ 134 ],
+            "I2": [ 132 ],
+            "I3": [ 131 ],
+            "O": [ 135 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$287": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "1101111110110111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 121 ],
+            "I1": [ 122 ],
+            "I2": [ 123 ],
+            "I3": [ 134 ],
+            "O": [ 136 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$294": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "01100000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 133 ],
+            "I1": [ 134 ],
+            "I2": [ 128 ],
+            "O": [ 137 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$295": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 122 ],
+            "I1": [ 134 ],
+            "O": [ 138 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$299": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00101000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 121 ],
+            "I1": [ 122 ],
+            "I2": [ 123 ],
+            "O": [ 139 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$305": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0000111100111101"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 131 ],
+            "I1": [ 133 ],
+            "I2": [ 139 ],
+            "I3": [ 138 ],
+            "O": [ 140 ]
+          }
+        },
+        "$abc$23296$lut$aiger23295$383": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "0001000101111111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 133 ],
+            "I1": [ 134 ],
+            "I2": [ 139 ],
+            "I3": [ 131 ],
+            "O": [ 141 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$102": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 142 ],
+            "O": [ 143 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$103": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 119 ],
+            "O": [ 144 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$191": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 71 ],
+            "O": [ 145 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$196": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 73 ],
+            "O": [ 146 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$205": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 51 ],
+            "O": [ 147 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$206": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 108 ],
+            "O": [ 148 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$208": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 110 ],
+            "O": [ 149 ]
+          }
+        },
+        "$abc$23296$lut$not$aiger23295$48": {
+          "hide_name": 1,
+          "type": "INV",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:36.13-36.48"
+          },
+          "connections": {
+            "I": [ 150 ],
+            "O": [ 151 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23297": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "11110010"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 120 ],
+            "I1": [ 141 ],
+            "I2": [ 130 ],
+            "O": [ 152 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23298": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 153 ],
+            "I1": [ 154 ],
+            "O": [ 155 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23299": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 133 ],
+            "I1": [ 134 ],
+            "O": [ 156 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23300": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1101"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 133 ],
+            "I1": [ 134 ],
+            "O": [ 157 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23301": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1011"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 133 ],
+            "I1": [ 134 ],
+            "O": [ 158 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23302": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 159 ],
+            "I1": [ 160 ],
+            "O": [ 161 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23303": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1110"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 65 ],
+            "I1": [ 66 ],
+            "O": [ 83 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23304": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "00011111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 41 ],
+            "I1": [ 43 ],
+            "I2": [ 44 ],
+            "O": [ 162 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23305": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "11111000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 70 ],
+            "I1": [ 71 ],
+            "I2": [ 78 ],
+            "O": [ 163 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23306": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "0111"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 48 ],
+            "I1": [ 49 ],
+            "O": [ 56 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23307": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1110"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 51 ],
+            "I1": [ 52 ],
+            "O": [ 164 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23308": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "1111111111100000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 46 ],
+            "I1": [ 47 ],
+            "I2": [ 48 ],
+            "I3": [ 49 ],
+            "O": [ 165 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23309": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "11111000"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 41 ],
+            "I1": [ 44 ],
+            "I2": [ 54 ],
+            "O": [ 166 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23310": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "11110010"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 120 ],
+            "I1": [ 140 ],
+            "I2": [ 137 ],
+            "O": [ 167 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23311": {
+          "hide_name": 1,
+          "type": "LUT4",
+          "parameters": {
+            "INIT": "1100111000001010"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:51.26-53.19"
+          },
+          "connections": {
+            "I0": [ 120 ],
+            "I1": [ 134 ],
+            "I2": [ 136 ],
+            "I3": [ 128 ],
+            "O": [ 168 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23312": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 142 ],
+            "I1": [ 169 ],
+            "O": [ 170 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23313": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 142 ],
+            "I1": [ 171 ],
+            "O": [ 172 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23314": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1001"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 142 ],
+            "I1": [ 173 ],
+            "O": [ 174 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23315": {
+          "hide_name": 1,
+          "type": "LUT3",
+          "parameters": {
+            "INIT": "11110010"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:47.26-48.41"
+          },
+          "connections": {
+            "I0": [ 120 ],
+            "I1": [ 135 ],
+            "I2": [ 130 ],
+            "O": [ 175 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23316": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1110"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 133 ],
+            "I1": [ 134 ],
+            "O": [ 129 ]
+          }
+        },
+        "$auto$abc_ops_reintegrate.cc:772:reintegrate$23317": {
+          "hide_name": 1,
+          "type": "LUT2",
+          "parameters": {
+            "INIT": "1110"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:43.26-44.30"
+          },
+          "connections": {
+            "I0": [ 73 ],
+            "I1": [ 74 ],
+            "O": [ 88 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "1" ],
+            "O": [ 176 ],
+            "S": [ 146 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[0].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "LI": [ 146 ],
+            "O": [ 177 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 176 ],
+            "DI": [ "0" ],
+            "O": [ 178 ],
+            "S": [ 74 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[1].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 176 ],
+            "LI": [ 74 ],
+            "O": [ 179 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 178 ],
+            "DI": [ "0" ],
+            "O": [ 180 ],
+            "S": [ 68 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[2].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 178 ],
+            "LI": [ 68 ],
+            "O": [ 181 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[3].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 180 ],
+            "DI": [ "0" ],
+            "O": [ 182 ],
+            "S": [ 69 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[3].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 180 ],
+            "LI": [ 69 ],
+            "O": [ 183 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[4].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 182 ],
+            "DI": [ "0" ],
+            "O": [ 184 ],
+            "S": [ 70 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[4].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 182 ],
+            "LI": [ 70 ],
+            "O": [ 185 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[5].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 184 ],
+            "DI": [ "0" ],
+            "O": [ 186 ],
+            "S": [ 71 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[5].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 184 ],
+            "LI": [ 71 ],
+            "O": [ 187 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[6].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 186 ],
+            "DI": [ "0" ],
+            "O": [ 188 ],
+            "S": [ 63 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[6].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 186 ],
+            "LI": [ 63 ],
+            "O": [ 189 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[7].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 188 ],
+            "DI": [ "0" ],
+            "O": [ 190 ],
+            "S": [ 64 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[7].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 188 ],
+            "LI": [ 64 ],
+            "O": [ 191 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[8].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 190 ],
+            "DI": [ "0" ],
+            "O": [ 192 ],
+            "S": [ 66 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[8].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 190 ],
+            "LI": [ 66 ],
+            "O": [ 193 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1419.genblk1.slice[9].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:16.31-16.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 192 ],
+            "LI": [ 65 ],
+            "O": [ 194 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "1" ],
+            "O": [ 195 ],
+            "S": [ 147 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[0].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "LI": [ 147 ],
+            "O": [ 196 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 195 ],
+            "DI": [ "0" ],
+            "O": [ 197 ],
+            "S": [ 52 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[1].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 195 ],
+            "LI": [ 52 ],
+            "O": [ 198 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 197 ],
+            "DI": [ "0" ],
+            "O": [ 199 ],
+            "S": [ 46 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[2].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 197 ],
+            "LI": [ 46 ],
+            "O": [ 200 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[3].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 199 ],
+            "DI": [ "0" ],
+            "O": [ 201 ],
+            "S": [ 47 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[3].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 199 ],
+            "LI": [ 47 ],
+            "O": [ 202 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[4].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 201 ],
+            "DI": [ "0" ],
+            "O": [ 203 ],
+            "S": [ 48 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[4].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 201 ],
+            "LI": [ 48 ],
+            "O": [ 204 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[5].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 203 ],
+            "DI": [ "0" ],
+            "O": [ 205 ],
+            "S": [ 49 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[5].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 203 ],
+            "LI": [ 49 ],
+            "O": [ 206 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[6].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 205 ],
+            "DI": [ "0" ],
+            "O": [ 207 ],
+            "S": [ 42 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[6].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 205 ],
+            "LI": [ 42 ],
+            "O": [ 208 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[7].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 207 ],
+            "DI": [ "0" ],
+            "O": [ 209 ],
+            "S": [ 43 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[7].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 207 ],
+            "LI": [ 43 ],
+            "O": [ 210 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[8].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 209 ],
+            "DI": [ "0" ],
+            "O": [ 211 ],
+            "S": [ 41 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[8].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 209 ],
+            "LI": [ 41 ],
+            "O": [ 212 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1422.genblk1.slice[9].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:17.21-17.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 211 ],
+            "LI": [ 44 ],
+            "O": [ 213 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1425.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:39.21-39.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "1" ],
+            "O": [ 214 ],
+            "S": [ 149 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1425.genblk1.slice[0].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:39.21-39.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "LI": [ 149 ],
+            "O": [ 215 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1425.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:39.21-39.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 214 ],
+            "DI": [ "0" ],
+            "O": [ 216 ],
+            "S": [ 111 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1425.genblk1.slice[1].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:39.21-39.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 214 ],
+            "LI": [ 111 ],
+            "O": [ 217 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1425.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:39.21-39.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 216 ],
+            "DI": [ "0" ],
+            "O": [ 218 ],
+            "S": [ 109 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1425.genblk1.slice[2].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:39.21-39.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 216 ],
+            "LI": [ 109 ],
+            "O": [ 219 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1425.genblk1.slice[3].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:39.21-39.26|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 218 ],
+            "LI": [ 112 ],
+            "O": [ 220 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "1" ],
+            "O": [ 221 ],
+            "S": [ 144 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[0].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "LI": [ 144 ],
+            "O": [ 222 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[10].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 223 ],
+            "DI": [ "0" ],
+            "O": [ 224 ],
+            "S": [ 134 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[10].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 223 ],
+            "LI": [ 134 ],
+            "O": [ 225 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[11].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 224 ],
+            "LI": [ 133 ],
+            "O": [ 226 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 221 ],
+            "DI": [ "0" ],
+            "O": [ 227 ],
+            "S": [ 118 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[1].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 221 ],
+            "LI": [ 118 ],
+            "O": [ 228 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 227 ],
+            "DI": [ "0" ],
+            "O": [ 229 ],
+            "S": [ 116 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[2].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 227 ],
+            "LI": [ 116 ],
+            "O": [ 230 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[3].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 229 ],
+            "DI": [ "0" ],
+            "O": [ 231 ],
+            "S": [ 115 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[3].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 229 ],
+            "LI": [ 115 ],
+            "O": [ 232 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[4].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 231 ],
+            "DI": [ "0" ],
+            "O": [ 233 ],
+            "S": [ 114 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[4].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 231 ],
+            "LI": [ 114 ],
+            "O": [ 234 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[5].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 233 ],
+            "DI": [ "0" ],
+            "O": [ 235 ],
+            "S": [ 113 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[5].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 233 ],
+            "LI": [ 113 ],
+            "O": [ 236 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[6].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 235 ],
+            "DI": [ "0" ],
+            "O": [ 237 ],
+            "S": [ 127 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[6].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 235 ],
+            "LI": [ 127 ],
+            "O": [ 238 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[7].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 237 ],
+            "DI": [ "0" ],
+            "O": [ 239 ],
+            "S": [ 126 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[7].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 237 ],
+            "LI": [ 126 ],
+            "O": [ 240 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[8].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 239 ],
+            "DI": [ "0" ],
+            "O": [ 241 ],
+            "S": [ 125 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[8].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 239 ],
+            "LI": [ 125 ],
+            "O": [ 242 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[9].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 241 ],
+            "DI": [ "0" ],
+            "O": [ 223 ],
+            "S": [ 124 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1428.genblk1.slice[9].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.30-46.35|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 241 ],
+            "LI": [ 124 ],
+            "O": [ 243 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1431.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:68.32-68.39|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "1" ],
+            "O": [ 244 ],
+            "S": [ 151 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1431.genblk1.slice[0].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:68.32-68.39|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "LI": [ 151 ],
+            "O": [ 245 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1431.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:68.32-68.39|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 244 ],
+            "DI": [ 143 ],
+            "O": [ 246 ],
+            "S": [ 170 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1431.genblk1.slice[1].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:68.32-68.39|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 244 ],
+            "LI": [ 170 ],
+            "O": [ 247 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1431.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:68.32-68.39|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:141.9-146.4"
+          },
+          "connections": {
+            "CI": [ 246 ],
+            "DI": [ 143 ],
+            "O": [ 248 ],
+            "S": [ 172 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1431.genblk1.slice[2].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:68.32-68.39|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 246 ],
+            "LI": [ 172 ],
+            "O": [ 249 ]
+          }
+        },
+        "$auto$alumacc.cc:578:replace_alu$1431.genblk1.slice[3].xorcy": {
+          "hide_name": 1,
+          "type": "XORCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:68.32-68.39|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:147.9-151.4"
+          },
+          "connections": {
+            "CI": [ 248 ],
+            "LI": [ 174 ],
+            "O": [ 250 ]
+          }
+        },
+        "$auto$clkbufmap.cc:268:execute$23396": {
+          "hide_name": 1,
+          "type": "BUFG",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "I": [ 251 ],
+            "O": [ 252 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1713": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:65.3-69.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 107 ],
+            "D": [ 245 ],
+            "Q": [ 150 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1714": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:65.3-69.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 107 ],
+            "D": [ 247 ],
+            "Q": [ 169 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1715": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:65.3-69.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 107 ],
+            "D": [ 249 ],
+            "Q": [ 171 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1716": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:65.3-69.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 107 ],
+            "D": [ 250 ],
+            "Q": [ 173 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1718": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 104 ],
+            "D": [ 168 ],
+            "Q": [ 253 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1719": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 104 ],
+            "D": [ 167 ],
+            "Q": [ 254 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1720": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 104 ],
+            "D": [ 175 ],
+            "Q": [ 255 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1721": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 104 ],
+            "D": [ 152 ],
+            "Q": [ 256 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1791": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 257 ],
+            "Q": [ 258 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1792": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 259 ],
+            "Q": [ 260 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1793": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 261 ],
+            "Q": [ 262 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1794": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 263 ],
+            "Q": [ 264 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1795": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 265 ],
+            "Q": [ 266 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1796": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 267 ],
+            "Q": [ 268 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1797": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 269 ],
+            "Q": [ 270 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1798": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 60 ],
+            "D": [ 271 ],
+            "Q": [ 272 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1815": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 259 ],
+            "Q": [ 257 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1816": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 261 ],
+            "Q": [ 259 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1817": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 263 ],
+            "Q": [ 261 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1818": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 265 ],
+            "Q": [ 263 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1819": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 267 ],
+            "Q": [ 265 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1820": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 269 ],
+            "Q": [ 267 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1821": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 271 ],
+            "Q": [ 269 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1822": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 273 ],
+            "Q": [ 271 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1823": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 274 ],
+            "Q": [ 273 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1825": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 215 ],
+            "Q": [ 110 ],
+            "R": [ 60 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1826": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 217 ],
+            "Q": [ 111 ],
+            "R": [ 60 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1827": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 219 ],
+            "Q": [ 109 ],
+            "R": [ 60 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1828": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 59 ],
+            "D": [ 220 ],
+            "Q": [ 112 ],
+            "R": [ 60 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1829": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 196 ],
+            "Q": [ 51 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1830": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 198 ],
+            "Q": [ 52 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1831": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 200 ],
+            "Q": [ 46 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1832": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 202 ],
+            "Q": [ 47 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1833": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 204 ],
+            "Q": [ 48 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1834": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 206 ],
+            "Q": [ 49 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1835": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 208 ],
+            "Q": [ 42 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1836": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 210 ],
+            "Q": [ 43 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1837": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 212 ],
+            "Q": [ 41 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1838": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 108 ],
+            "D": [ 213 ],
+            "Q": [ 44 ],
+            "R": [ 90 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1908": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 177 ],
+            "Q": [ 73 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1909": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 179 ],
+            "Q": [ 74 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1910": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 181 ],
+            "Q": [ 68 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1911": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 183 ],
+            "Q": [ 69 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1912": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 185 ],
+            "Q": [ 70 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1913": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 187 ],
+            "Q": [ 71 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1914": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 189 ],
+            "Q": [ 63 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1915": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 191 ],
+            "Q": [ 64 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1916": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 193 ],
+            "Q": [ 66 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1917": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ 90 ],
+            "D": [ 194 ],
+            "Q": [ 65 ],
+            "R": [ 91 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1998": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "1"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:65.3-69.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 275 ],
+            "Q": [ 105 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$1999": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "1"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:65.3-69.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 105 ],
+            "Q": [ 106 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2000": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "1"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:65.3-69.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 276 ],
+            "Q": [ 142 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2001": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 222 ],
+            "Q": [ 119 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2002": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 228 ],
+            "Q": [ 118 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2003": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 230 ],
+            "Q": [ 116 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2004": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 232 ],
+            "Q": [ 115 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2005": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 234 ],
+            "Q": [ 114 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2006": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 236 ],
+            "Q": [ 113 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2007": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 238 ],
+            "Q": [ 127 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2008": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 240 ],
+            "Q": [ 126 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2009": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 242 ],
+            "Q": [ 125 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2010": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 243 ],
+            "Q": [ 124 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2011": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 225 ],
+            "Q": [ 134 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2012": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:46.3-46.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 226 ],
+            "Q": [ 133 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2015": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "1"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 277 ],
+            "Q": [ 278 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2016": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "1"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 278 ],
+            "Q": [ 62 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2017": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "1"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:32.3-41.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 62 ],
+            "Q": [ 61 ],
+            "R": [ "0" ]
+          }
+        },
+        "$auto$ff.cc:337:slice$2018": {
+          "hide_name": 1,
+          "type": "FDRE",
+          "parameters": {
+            "INIT": "0"
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:11.3-19.6|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/ff_map.v:68.41-68.95"
+          },
+          "connections": {
+            "C": [ 252 ],
+            "CE": [ "1" ],
+            "D": [ 148 ],
+            "Q": [ 108 ],
+            "R": [ "0" ]
+          }
+        },
+        "$iopadmap$periph1.blu": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 98 ],
+            "O": [ 19 ]
+          }
+        },
+        "$iopadmap$periph1.blu_1": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 98 ],
+            "O": [ 20 ]
+          }
+        },
+        "$iopadmap$periph1.clk": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 2 ],
+            "O": [ 251 ]
+          }
+        },
+        "$iopadmap$periph1.col": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 129 ],
+            "O": [ 23 ]
+          }
+        },
+        "$iopadmap$periph1.col_1": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 158 ],
+            "O": [ 24 ]
+          }
+        },
+        "$iopadmap$periph1.col_2": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 157 ],
+            "O": [ 25 ]
+          }
+        },
+        "$iopadmap$periph1.col_3": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 156 ],
+            "O": [ 26 ]
+          }
+        },
+        "$iopadmap$periph1.count": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 150 ],
+            "O": [ 37 ]
+          }
+        },
+        "$iopadmap$periph1.count_1": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 169 ],
+            "O": [ 38 ]
+          }
+        },
+        "$iopadmap$periph1.count_2": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 171 ],
+            "O": [ 39 ]
+          }
+        },
+        "$iopadmap$periph1.count_3": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 173 ],
+            "O": [ 40 ]
+          }
+        },
+        "$iopadmap$periph1.enca": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 31 ],
+            "O": [ 275 ]
+          }
+        },
+        "$iopadmap$periph1.encb": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 32 ],
+            "O": [ 276 ]
+          }
+        },
+        "$iopadmap$periph1.grn": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 99 ],
+            "O": [ 16 ]
+          }
+        },
+        "$iopadmap$periph1.grn_1": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 99 ],
+            "O": [ 17 ]
+          }
+        },
+        "$iopadmap$periph1.grn_2": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 99 ],
+            "O": [ 18 ]
+          }
+        },
+        "$iopadmap$periph1.hs": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 155 ],
+            "O": [ 21 ]
+          }
+        },
+        "$iopadmap$periph1.key": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 253 ],
+            "O": [ 33 ]
+          }
+        },
+        "$iopadmap$periph1.key_1": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 254 ],
+            "O": [ 34 ]
+          }
+        },
+        "$iopadmap$periph1.key_2": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 255 ],
+            "O": [ 35 ]
+          }
+        },
+        "$iopadmap$periph1.key_3": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 256 ],
+            "O": [ 36 ]
+          }
+        },
+        "$iopadmap$periph1.led": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 258 ],
+            "O": [ 5 ]
+          }
+        },
+        "$iopadmap$periph1.led_1": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 260 ],
+            "O": [ 6 ]
+          }
+        },
+        "$iopadmap$periph1.led_2": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 262 ],
+            "O": [ 7 ]
+          }
+        },
+        "$iopadmap$periph1.led_3": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 264 ],
+            "O": [ 8 ]
+          }
+        },
+        "$iopadmap$periph1.led_4": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 266 ],
+            "O": [ 9 ]
+          }
+        },
+        "$iopadmap$periph1.led_5": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 268 ],
+            "O": [ 10 ]
+          }
+        },
+        "$iopadmap$periph1.led_6": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 270 ],
+            "O": [ 11 ]
+          }
+        },
+        "$iopadmap$periph1.led_7": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 272 ],
+            "O": [ 12 ]
+          }
+        },
+        "$iopadmap$periph1.ps2c": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 3 ],
+            "O": [ 277 ]
+          }
+        },
+        "$iopadmap$periph1.ps2d": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 4 ],
+            "O": [ 274 ]
+          }
+        },
+        "$iopadmap$periph1.red": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 100 ],
+            "O": [ 13 ]
+          }
+        },
+        "$iopadmap$periph1.red_1": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 100 ],
+            "O": [ 14 ]
+          }
+        },
+        "$iopadmap$periph1.red_2": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 100 ],
+            "O": [ 15 ]
+          }
+        },
+        "$iopadmap$periph1.row": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 27 ],
+            "O": [ 123 ]
+          }
+        },
+        "$iopadmap$periph1.row_1": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 28 ],
+            "O": [ 122 ]
+          }
+        },
+        "$iopadmap$periph1.row_2": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 29 ],
+            "O": [ 121 ]
+          }
+        },
+        "$iopadmap$periph1.row_3": {
+          "hide_name": 1,
+          "type": "IBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 30 ],
+            "O": [ 120 ]
+          }
+        },
+        "$iopadmap$periph1.vs": {
+          "hide_name": 1,
+          "type": "OBUF",
+          "parameters": {
+          },
+          "attributes": {
+            "keep": "00000000000000000000000000000001"
+          },
+          "connections": {
+            "I": [ 161 ],
+            "O": [ 22 ]
+          }
+        },
+        "$periph1.v:20$ge$8.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:20.17-20.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ "1" ],
+            "DI": [ 164 ],
+            "O": [ 279 ],
+            "S": [ 53 ]
+          }
+        },
+        "$periph1.v:20$ge$8.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:20.17-20.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 279 ],
+            "DI": [ 165 ],
+            "O": [ 280 ],
+            "S": [ 50 ]
+          }
+        },
+        "$periph1.v:20$ge$8.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:20.17-20.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 280 ],
+            "DI": [ 166 ],
+            "O": [ 154 ],
+            "S": [ 45 ]
+          }
+        },
+        "$periph1.v:20$lt$9.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:20.29-20.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "0" ],
+            "O": [ 281 ],
+            "S": [ 53 ]
+          }
+        },
+        "$periph1.v:20$lt$9.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:20.29-20.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 281 ],
+            "DI": [ 56 ],
+            "O": [ 282 ],
+            "S": [ 57 ]
+          }
+        },
+        "$periph1.v:20$lt$9.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:20.29-20.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 282 ],
+            "DI": [ 55 ],
+            "O": [ 153 ],
+            "S": [ 54 ]
+          }
+        },
+        "$periph1.v:21$ge$12.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:21.17-21.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ "1" ],
+            "DI": [ 76 ],
+            "O": [ 283 ],
+            "S": [ 75 ]
+          }
+        },
+        "$periph1.v:21$ge$12.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:21.17-21.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 283 ],
+            "DI": [ 163 ],
+            "O": [ 284 ],
+            "S": [ 72 ]
+          }
+        },
+        "$periph1.v:21$ge$12.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:21.17-21.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 284 ],
+            "DI": [ 65 ],
+            "O": [ 160 ],
+            "S": [ 67 ]
+          }
+        },
+        "$periph1.v:21$lt$13.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:21.29-21.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "0" ],
+            "O": [ 285 ],
+            "S": [ 80 ]
+          }
+        },
+        "$periph1.v:21$lt$13.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:21.29-21.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 285 ],
+            "DI": [ 79 ],
+            "O": [ 286 ],
+            "S": [ 78 ]
+          }
+        },
+        "$periph1.v:21$lt$13.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:21.29-21.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 286 ],
+            "DI": [ 77 ],
+            "O": [ 159 ],
+            "S": [ 67 ]
+          }
+        },
+        "$periph1.v:22$lt$16.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:22.13-22.20|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "0" ],
+            "O": [ 287 ],
+            "S": [ 53 ]
+          }
+        },
+        "$periph1.v:22$lt$16.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:22.13-22.20|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 287 ],
+            "DI": [ "0" ],
+            "O": [ 288 ],
+            "S": [ 81 ]
+          }
+        },
+        "$periph1.v:22$lt$16.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:22.13-22.20|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 288 ],
+            "DI": [ 162 ],
+            "O": [ 97 ],
+            "S": [ 45 ]
+          }
+        },
+        "$periph1.v:22$lt$17.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:22.24-22.31|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ "0" ],
+            "DI": [ "0" ],
+            "O": [ 289 ],
+            "S": [ 80 ]
+          }
+        },
+        "$periph1.v:22$lt$17.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:22.24-22.31|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 289 ],
+            "DI": [ 145 ],
+            "O": [ 290 ],
+            "S": [ 82 ]
+          }
+        },
+        "$periph1.v:22$lt$17.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:22.24-22.31|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:29.114-29.153|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 290 ],
+            "DI": [ 77 ],
+            "O": [ 96 ],
+            "S": [ 67 ]
+          }
+        },
+        "$periph1.v:23$ge$19.genblk1.slice[0].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:23.28-23.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ "1" ],
+            "DI": [ 88 ],
+            "O": [ 291 ],
+            "S": [ 80 ]
+          }
+        },
+        "$periph1.v:23$ge$19.genblk1.slice[1].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:23.28-23.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 291 ],
+            "DI": [ 86 ],
+            "O": [ 292 ],
+            "S": [ 85 ]
+          }
+        },
+        "$periph1.v:23$ge$19.genblk1.slice[2].muxcy": {
+          "hide_name": 1,
+          "type": "MUXCY",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "periph1.v:23.28-23.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:46.13-46.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:90.17-90.86|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:125.21-125.104|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:122.21-122.74|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:77.35-77.85|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/arith_map.v:46.9-51.4"
+          },
+          "connections": {
+            "CI": [ 292 ],
+            "DI": [ 83 ],
+            "O": [ 95 ],
+            "S": [ 84 ]
+          }
+        }
+      },
+      "netnames": {
+        "$abc$23296$aiger$o0": {
+          "hide_name": 1,
+          "bits": [ 252 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o10": {
+          "hide_name": 1,
+          "bits": [ 249 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o100": {
+          "hide_name": 1,
+          "bits": [ 151 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o102": {
+          "hide_name": 1,
+          "bits": [ 195 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o105": {
+          "hide_name": 1,
+          "bits": [ 147 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o106": {
+          "hide_name": 1,
+          "bits": [ 45 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o107": {
+          "hide_name": 1,
+          "bits": [ 166 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o108": {
+          "hide_name": 1,
+          "bits": [ 280 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o109": {
+          "hide_name": 1,
+          "bits": [ 50 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o110": {
+          "hide_name": 1,
+          "bits": [ 165 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o111": {
+          "hide_name": 1,
+          "bits": [ 279 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o112": {
+          "hide_name": 1,
+          "bits": [ 53 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o113": {
+          "hide_name": 1,
+          "bits": [ 164 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o115": {
+          "hide_name": 1,
+          "bits": [ 55 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o116": {
+          "hide_name": 1,
+          "bits": [ 282 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o117": {
+          "hide_name": 1,
+          "bits": [ 57 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o119": {
+          "hide_name": 1,
+          "bits": [ 281 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o12": {
+          "hide_name": 1,
+          "bits": [ 241 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o121": {
+          "hide_name": 1,
+          "bits": [ 60 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o142": {
+          "hide_name": 1,
+          "bits": [ 67 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o144": {
+          "hide_name": 1,
+          "bits": [ 284 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o145": {
+          "hide_name": 1,
+          "bits": [ 72 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o146": {
+          "hide_name": 1,
+          "bits": [ 163 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o147": {
+          "hide_name": 1,
+          "bits": [ 283 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o148": {
+          "hide_name": 1,
+          "bits": [ 75 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o149": {
+          "hide_name": 1,
+          "bits": [ 76 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o151": {
+          "hide_name": 1,
+          "bits": [ 77 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o152": {
+          "hide_name": 1,
+          "bits": [ 286 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o154": {
+          "hide_name": 1,
+          "bits": [ 79 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o155": {
+          "hide_name": 1,
+          "bits": [ 285 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o156": {
+          "hide_name": 1,
+          "bits": [ 80 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o158": {
+          "hide_name": 1,
+          "bits": [ 223 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o16": {
+          "hide_name": 1,
+          "bits": [ 239 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o160": {
+          "hide_name": 1,
+          "bits": [ 162 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o161": {
+          "hide_name": 1,
+          "bits": [ 288 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o162": {
+          "hide_name": 1,
+          "bits": [ 81 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o163": {
+          "hide_name": 1,
+          "bits": [ 287 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o167": {
+          "hide_name": 1,
+          "bits": [ 290 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o168": {
+          "hide_name": 1,
+          "bits": [ 82 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o169": {
+          "hide_name": 1,
+          "bits": [ 145 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o170": {
+          "hide_name": 1,
+          "bits": [ 289 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o172": {
+          "hide_name": 1,
+          "bits": [ 84 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o174": {
+          "hide_name": 1,
+          "bits": [ 292 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o175": {
+          "hide_name": 1,
+          "bits": [ 85 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o176": {
+          "hide_name": 1,
+          "bits": [ 86 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o177": {
+          "hide_name": 1,
+          "bits": [ 291 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o20": {
+          "hide_name": 1,
+          "bits": [ 237 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o200": {
+          "hide_name": 1,
+          "bits": [ 274 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o207": {
+          "hide_name": 1,
+          "bits": [ 214 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o209": {
+          "hide_name": 1,
+          "bits": [ 218 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o21": {
+          "hide_name": 1,
+          "bits": [ 91 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o210": {
+          "hide_name": 1,
+          "bits": [ 149 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o212": {
+          "hide_name": 1,
+          "bits": [ 216 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o216": {
+          "hide_name": 1,
+          "bits": [ 276 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o218": {
+          "hide_name": 1,
+          "bits": [ 222 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o220": {
+          "hide_name": 1,
+          "bits": [ 228 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o222": {
+          "hide_name": 1,
+          "bits": [ 230 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o224": {
+          "hide_name": 1,
+          "bits": [ 232 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o226": {
+          "hide_name": 1,
+          "bits": [ 234 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o228": {
+          "hide_name": 1,
+          "bits": [ 236 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o230": {
+          "hide_name": 1,
+          "bits": [ 238 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o232": {
+          "hide_name": 1,
+          "bits": [ 240 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o234": {
+          "hide_name": 1,
+          "bits": [ 242 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o236": {
+          "hide_name": 1,
+          "bits": [ 243 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o238": {
+          "hide_name": 1,
+          "bits": [ 226 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o24": {
+          "hide_name": 1,
+          "bits": [ 193 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o240": {
+          "hide_name": 1,
+          "bits": [ 277 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o241": {
+          "hide_name": 1,
+          "bits": [ 161 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o243": {
+          "hide_name": 1,
+          "bits": [ 192 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o245": {
+          "hide_name": 1,
+          "bits": [ 190 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o249": {
+          "hide_name": 1,
+          "bits": [ 188 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o253": {
+          "hide_name": 1,
+          "bits": [ 186 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o257": {
+          "hide_name": 1,
+          "bits": [ 184 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o261": {
+          "hide_name": 1,
+          "bits": [ 182 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o265": {
+          "hide_name": 1,
+          "bits": [ 180 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o269": {
+          "hide_name": 1,
+          "bits": [ 178 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o273": {
+          "hide_name": 1,
+          "bits": [ 176 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o276": {
+          "hide_name": 1,
+          "bits": [ 146 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o279": {
+          "hide_name": 1,
+          "bits": [ 211 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o28": {
+          "hide_name": 1,
+          "bits": [ 235 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o281": {
+          "hide_name": 1,
+          "bits": [ 209 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o285": {
+          "hide_name": 1,
+          "bits": [ 207 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o289": {
+          "hide_name": 1,
+          "bits": [ 205 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o293": {
+          "hide_name": 1,
+          "bits": [ 203 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o297": {
+          "hide_name": 1,
+          "bits": [ 201 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o3": {
+          "hide_name": 1,
+          "bits": [ 225 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o301": {
+          "hide_name": 1,
+          "bits": [ 199 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o305": {
+          "hide_name": 1,
+          "bits": [ 197 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o308": {
+          "hide_name": 1,
+          "bits": [ 98 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o312": {
+          "hide_name": 1,
+          "bits": [ 158 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o313": {
+          "hide_name": 1,
+          "bits": [ 157 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o314": {
+          "hide_name": 1,
+          "bits": [ 156 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o321": {
+          "hide_name": 1,
+          "bits": [ 99 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o324": {
+          "hide_name": 1,
+          "bits": [ 155 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o325": {
+          "hide_name": 1,
+          "bits": [ 253 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o326": {
+          "hide_name": 1,
+          "bits": [ 254 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o327": {
+          "hide_name": 1,
+          "bits": [ 255 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o328": {
+          "hide_name": 1,
+          "bits": [ 256 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o329": {
+          "hide_name": 1,
+          "bits": [ 258 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o330": {
+          "hide_name": 1,
+          "bits": [ 260 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o331": {
+          "hide_name": 1,
+          "bits": [ 262 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o332": {
+          "hide_name": 1,
+          "bits": [ 264 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o333": {
+          "hide_name": 1,
+          "bits": [ 266 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o334": {
+          "hide_name": 1,
+          "bits": [ 268 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o335": {
+          "hide_name": 1,
+          "bits": [ 270 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o336": {
+          "hide_name": 1,
+          "bits": [ 272 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o339": {
+          "hide_name": 1,
+          "bits": [ 100 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o34": {
+          "hide_name": 1,
+          "bits": [ 104 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o349": {
+          "hide_name": 1,
+          "bits": [ 194 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o353": {
+          "hide_name": 1,
+          "bits": [ 191 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o357": {
+          "hide_name": 1,
+          "bits": [ 189 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o36": {
+          "hide_name": 1,
+          "bits": [ 175 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o361": {
+          "hide_name": 1,
+          "bits": [ 187 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o365": {
+          "hide_name": 1,
+          "bits": [ 185 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o369": {
+          "hide_name": 1,
+          "bits": [ 183 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o373": {
+          "hide_name": 1,
+          "bits": [ 181 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o377": {
+          "hide_name": 1,
+          "bits": [ 179 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o38": {
+          "hide_name": 1,
+          "bits": [ 233 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o381": {
+          "hide_name": 1,
+          "bits": [ 177 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o385": {
+          "hide_name": 1,
+          "bits": [ 213 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o389": {
+          "hide_name": 1,
+          "bits": [ 210 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o393": {
+          "hide_name": 1,
+          "bits": [ 208 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o397": {
+          "hide_name": 1,
+          "bits": [ 206 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o401": {
+          "hide_name": 1,
+          "bits": [ 204 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o405": {
+          "hide_name": 1,
+          "bits": [ 202 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o409": {
+          "hide_name": 1,
+          "bits": [ 200 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o413": {
+          "hide_name": 1,
+          "bits": [ 198 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o417": {
+          "hide_name": 1,
+          "bits": [ 196 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o419": {
+          "hide_name": 1,
+          "bits": [ 148 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o42": {
+          "hide_name": 1,
+          "bits": [ 231 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o423": {
+          "hide_name": 1,
+          "bits": [ 217 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o427": {
+          "hide_name": 1,
+          "bits": [ 215 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o430": {
+          "hide_name": 1,
+          "bits": [ 152 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o434": {
+          "hide_name": 1,
+          "bits": [ 219 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o438": {
+          "hide_name": 1,
+          "bits": [ 212 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o46": {
+          "hide_name": 1,
+          "bits": [ 229 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o50": {
+          "hide_name": 1,
+          "bits": [ 227 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o54": {
+          "hide_name": 1,
+          "bits": [ 221 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o57": {
+          "hide_name": 1,
+          "bits": [ 144 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o60": {
+          "hide_name": 1,
+          "bits": [ 174 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o61": {
+          "hide_name": 1,
+          "bits": [ 248 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o67": {
+          "hide_name": 1,
+          "bits": [ 220 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o69": {
+          "hide_name": 1,
+          "bits": [ 224 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o7": {
+          "hide_name": 1,
+          "bits": [ 275 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o70": {
+          "hide_name": 1,
+          "bits": [ 172 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o71": {
+          "hide_name": 1,
+          "bits": [ 246 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o73": {
+          "hide_name": 1,
+          "bits": [ 143 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o75": {
+          "hide_name": 1,
+          "bits": [ 170 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o76": {
+          "hide_name": 1,
+          "bits": [ 244 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o8": {
+          "hide_name": 1,
+          "bits": [ 107 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o83": {
+          "hide_name": 1,
+          "bits": [ 245 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o86": {
+          "hide_name": 1,
+          "bits": [ 247 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o89": {
+          "hide_name": 1,
+          "bits": [ 250 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o92": {
+          "hide_name": 1,
+          "bits": [ 168 ],
+          "attributes": {
+          }
+        },
+        "$abc$23296$aiger$o95": {
+          "hide_name": 1,
+          "bits": [ 167 ],
+          "attributes": {
+          }
+        },
+        "$auto$clkbufmap.cc:269:execute$23397": {
+          "hide_name": 1,
+          "bits": [ 251 ],
+          "attributes": {
+          }
+        },
+        "$techmap1219$periph1.v:20$ge$8.Y": {
+          "hide_name": 1,
+          "bits": [ 154 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "single_bit_vector": "00000000000000000000000000000001",
+            "src": "periph1.v:20.17-20.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:20.22-20.23"
+          }
+        },
+        "$techmap1220$periph1.v:20$lt$9.Y": {
+          "hide_name": 1,
+          "bits": [ 153 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "single_bit_vector": "00000000000000000000000000000001",
+            "src": "periph1.v:20.29-20.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:20.22-20.23"
+          }
+        },
+        "$techmap1221$periph1.v:21$ge$12.Y": {
+          "hide_name": 1,
+          "bits": [ 160 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "single_bit_vector": "00000000000000000000000000000001",
+            "src": "periph1.v:21.17-21.25|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:20.22-20.23"
+          }
+        },
+        "$techmap1222$periph1.v:21$lt$13.Y": {
+          "hide_name": 1,
+          "bits": [ 159 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "single_bit_vector": "00000000000000000000000000000001",
+            "src": "periph1.v:21.29-21.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:20.22-20.23"
+          }
+        },
+        "$techmap1223$periph1.v:22$lt$16.Y": {
+          "hide_name": 1,
+          "bits": [ 97 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "single_bit_vector": "00000000000000000000000000000001",
+            "src": "periph1.v:22.13-22.20|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:20.22-20.23"
+          }
+        },
+        "$techmap1224$periph1.v:22$lt$17.Y": {
+          "hide_name": 1,
+          "bits": [ 96 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "single_bit_vector": "00000000000000000000000000000001",
+            "src": "periph1.v:22.24-22.31|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:20.22-20.23"
+          }
+        },
+        "$techmap1225$periph1.v:23$ge$19.Y": {
+          "hide_name": 1,
+          "bits": [ 95 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "single_bit_vector": "00000000000000000000000000000001",
+            "src": "periph1.v:23.28-23.36|/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/cmp2lcu.v:20.22-20.23"
+          }
+        },
+        "$techmap23319$abc$23296$lut$aiger$o172.A": {
+          "hide_name": 1,
+          "bits": [ 63, 64, 83 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23320$abc$23296$lut$aiger23295$255.A": {
+          "hide_name": 1,
+          "bits": [ 120, 121, 122, 123 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23321$abc$23296$lut$aiger23295$294.A": {
+          "hide_name": 1,
+          "bits": [ 133, 134, 128 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23326$abc$23296$lut$aiger23295$243.A": {
+          "hide_name": 1,
+          "bits": [ 118, 119, 117 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23327$abc$23296$lut$aiger$o34.A": {
+          "hide_name": 1,
+          "bits": [ 101, 102, 103 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23334$abc$23296$lut$aiger$o154.A": {
+          "hide_name": 1,
+          "bits": [ 70, 71, 78 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23338$abc$23296$lut$aiger23295$267.A": {
+          "hide_name": 1,
+          "bits": [ 133, 134, 132, 131 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23342$abc$23296$lut$aiger$o121.A": {
+          "hide_name": 1,
+          "bits": [ 58, 59 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23351$abc$23296$lut$aiger$o22.A": {
+          "hide_name": 1,
+          "bits": [ 92, 93, 94 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23353$abc$23296$lut$aiger$o21.A": {
+          "hide_name": 1,
+          "bits": [ 87, 88, 89, 90 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23359$abc$23296$lut$aiger$o117.A": {
+          "hide_name": 1,
+          "bits": [ 46, 47, 56 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23361$abc$23296$lut$aiger$o115.A": {
+          "hide_name": 1,
+          "bits": [ 41, 44, 54 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23364$abc$23296$lut$aiger23295$305.A": {
+          "hide_name": 1,
+          "bits": [ 131, 133, 139, 138 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23366$abc$23296$lut$aiger23295$256.A": {
+          "hide_name": 1,
+          "bits": [ 128, 129 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23379$auto$abc_ops_reintegrate.cc:772:reintegrate$23297.A": {
+          "hide_name": 1,
+          "bits": [ 120, 141, 130 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23390$auto$abc_ops_reintegrate.cc:772:reintegrate$23310.A": {
+          "hide_name": 1,
+          "bits": [ 120, 140, 137 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23391$auto$abc_ops_reintegrate.cc:772:reintegrate$23311.A": {
+          "hide_name": 1,
+          "bits": [ 120, 134, 136, 128 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "$techmap23395$auto$abc_ops_reintegrate.cc:772:reintegrate$23315.A": {
+          "hide_name": 1,
+          "bits": [ 120, 135, 130 ],
+          "attributes": {
+            "force_downto": "00000000000000000000000000000001",
+            "src": "/home/bruno/tools/oss/oss-cad-suite/lib/../share/yosys/xilinx/lut_map.v:30.21-30.22"
+          }
+        },
+        "a": {
+          "hide_name": 0,
+          "bits": [ 105, 106 ],
+          "attributes": {
+            "src": "periph1.v:62.13-62.14"
+          }
+        },
+        "b": {
+          "hide_name": 0,
+          "bits": [ 142 ],
+          "attributes": {
+            "src": "periph1.v:63.7-63.8"
+          }
+        },
+        "blu": {
+          "hide_name": 0,
+          "bits": [ 19, 20 ],
+          "attributes": {
+            "src": "periph1.v:5.65-5.68"
+          }
+        },
+        "c": {
+          "hide_name": 0,
+          "bits": [ 134, 133 ],
+          "attributes": {
+            "src": "periph1.v:47.14-47.15"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "periph1.v:4.22-4.25"
+          }
+        },
+        "cnt": {
+          "hide_name": 0,
+          "bits": [ 150, 169, 171, 173 ],
+          "attributes": {
+            "src": "periph1.v:64.13-64.16"
+          }
+        },
+        "col": {
+          "hide_name": 0,
+          "bits": [ 23, 24, 25, 26 ],
+          "attributes": {
+            "src": "periph1.v:6.29-6.32"
+          }
+        },
+        "count": {
+          "hide_name": 0,
+          "bits": [ 37, 38, 39, 40 ],
+          "attributes": {
+            "src": "periph1.v:7.55-7.60"
+          }
+        },
+        "cs": {
+          "hide_name": 0,
+          "bits": [ 278, 62, 61 ],
+          "attributes": {
+            "src": "periph1.v:29.13-29.15"
+          }
+        },
+        "enca": {
+          "hide_name": 0,
+          "bits": [ 31 ],
+          "attributes": {
+            "src": "periph1.v:6.57-6.61"
+          }
+        },
+        "encb": {
+          "hide_name": 0,
+          "bits": [ 32 ],
+          "attributes": {
+            "src": "periph1.v:6.69-6.73"
+          }
+        },
+        "grn": {
+          "hide_name": 0,
+          "bits": [ 16, 17, 18 ],
+          "attributes": {
+            "src": "periph1.v:5.47-5.50"
+          }
+        },
+        "h": {
+          "hide_name": 0,
+          "bits": [ 51, 52, 46, 47, 48, 49, 42, 43, 41, 44 ],
+          "attributes": {
+            "src": "periph1.v:10.13-10.14"
+          }
+        },
+        "hs": {
+          "hide_name": 0,
+          "bits": [ 21 ],
+          "attributes": {
+            "src": "periph1.v:5.77-5.79"
+          }
+        },
+        "key": {
+          "hide_name": 0,
+          "bits": [ 33, 34, 35, 36 ],
+          "attributes": {
+            "src": "periph1.v:7.33-7.36"
+          }
+        },
+        "led": {
+          "hide_name": 0,
+          "bits": [ 5, 6, 7, 8, 9, 10, 11, 12 ],
+          "attributes": {
+            "src": "periph1.v:4.68-4.71"
+          }
+        },
+        "n": {
+          "hide_name": 0,
+          "bits": [ 110, 111, 109, 112 ],
+          "attributes": {
+            "src": "periph1.v:31.13-31.14"
+          }
+        },
+        "pe": {
+          "hide_name": 0,
+          "bits": [ 108 ],
+          "attributes": {
+            "src": "periph1.v:9.7-9.9"
+          }
+        },
+        "ps2c": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "periph1.v:4.33-4.37"
+          }
+        },
+        "ps2d": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "periph1.v:4.45-4.49"
+          }
+        },
+        "red": {
+          "hide_name": 0,
+          "bits": [ 13, 14, 15 ],
+          "attributes": {
+            "src": "periph1.v:5.29-5.32"
+          }
+        },
+        "row": {
+          "hide_name": 0,
+          "bits": [ 27, 28, 29, 30 ],
+          "attributes": {
+            "src": "periph1.v:6.46-6.49"
+          }
+        },
+        "sh": {
+          "hide_name": 0,
+          "bits": [ 293, 294, 257, 259, 261, 263, 265, 267, 269, 271, 273 ],
+          "attributes": {
+            "src": "periph1.v:30.14-30.16"
+          }
+        },
+        "t": {
+          "hide_name": 0,
+          "bits": [ 119, 118, 116, 115, 114, 113, 127, 126, 125, 124, 134, 133 ],
+          "attributes": {
+            "src": "periph1.v:45.14-45.15"
+          }
+        },
+        "v": {
+          "hide_name": 0,
+          "bits": [ 73, 74, 68, 69, 70, 71, 63, 64, 66, 65 ],
+          "attributes": {
+            "src": "periph1.v:10.20-10.21"
+          }
+        },
+        "vs": {
+          "hide_name": 0,
+          "bits": [ 22 ],
+          "attributes": {
+            "src": "periph1.v:5.88-5.90"
+          }
+        }
+      }
+    }
+  }
+}

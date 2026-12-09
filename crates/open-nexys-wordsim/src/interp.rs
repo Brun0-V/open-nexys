@@ -17,8 +17,22 @@ pub struct State {
     scratch: Vec<u64>,
     /// Per key, how many times it changed (when profiling).
     pub profile: Option<Vec<u64>>,
-    /// Per watch term ([`Program::watch`]), the cycles it held.
+    /// Per watch term ([`Program::watch`]), the cycles it held (interpreted).
     pub watched: Vec<u64>,
+    /// Per value of each watch group ([`Program::groups`]), the cycles it held (machine code).
+    pub hist: Vec<u64>,
+    /// Keys changed since the main clock's last rising and falling edges (machine code).
+    pub acc: [u64; 2],
+    /// Per output, the bits whose changes are reported ([`TraceCb`]).
+    pub tmask: Vec<u64>,
+}
+
+/// Called back when a traced output bit changes: `f(cycle, outputs)`, the outputs' values
+/// from that cycle of the run on (0: at its start, before the first edge); `true` stops the
+/// run after that cycle (not at 0).
+pub struct TraceCb<'a> {
+    pub outputs: usize,
+    pub f: &'a mut dyn FnMut(u64, &[u64]) -> bool,
 }
 
 /// How the combinational logic is evaluated.
@@ -192,6 +206,9 @@ impl State {
             scratch: vec![],
             profile: None,
             watched: vec![0; p.watch.len()],
+            hist: vec![0; p.group_counts()],
+            acc: [u64::MAX; 2],
+            tmask: vec![0; p.outputs.len()],
         }
     }
 
@@ -374,8 +391,10 @@ impl State {
     /// Back to the start: the initial values, everything evaluated once.
     pub fn reset(&mut self, p: &Program) -> Result<(), String> {
         let profile = self.profile.take();
+        let tmask = std::mem::take(&mut self.tmask);
         *self = State::new(p);
         self.profile = profile;
+        self.tmask = tmask;
         eval_ops(p, self, 0, true);
         for c in &p.clocks {
             self.v[c.prev as usize] = self.v[c.slot as usize] & 1;
@@ -429,11 +448,29 @@ impl State {
         }
     }
 
-    /// Run `n` cycles, counting the watch terms.
-    pub fn run(&mut self, p: &Program, e: &dyn Eval, n: u64) -> Result<(), String> {
+    /// Whether a traced bit differs from the saved outputs.
+    fn traced_change(&self, p: &Program) -> bool {
+        p.outputs
+            .iter()
+            .enumerate()
+            .any(|(k, o)| (self.v[o.slot as usize] ^ self.saved[k]) & self.tmask[k] != 0)
+    }
+
+    /// Run `n` cycles, counting the watch terms; the cycles run.
+    pub fn run(
+        &mut self,
+        p: &Program,
+        e: &dyn Eval,
+        n: u64,
+        mut trace: Option<&mut TraceCb<'_>>,
+    ) -> Result<u64, String> {
         self.settle(p, e)?;
         if self.outputs_changed(p) {
+            let t = trace.is_some() && self.traced_change(p);
             self.save(p);
+            if let (true, Some(cb)) = (t, trace.as_mut()) {
+                (cb.f)(0, &self.saved);
+            }
         }
         let mut last = 0;
         for i in 1..=n {
@@ -441,11 +478,17 @@ impl State {
             self.settle(p, e)?;
             if self.outputs_changed(p) {
                 self.count(p, i - last);
+                let t = trace.is_some() && self.traced_change(p);
                 self.save(p);
                 last = i;
+                if let (true, Some(cb)) = (t, trace.as_mut()) {
+                    if (cb.f)(i, &self.saved) {
+                        return Ok(i);
+                    }
+                }
             }
         }
         self.count(p, n - last);
-        Ok(())
+        Ok(n)
     }
 }
