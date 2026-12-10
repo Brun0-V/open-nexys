@@ -57,6 +57,12 @@ Download the latest version from the [releases page](https://github.com/Brun0-V/
 </tbody>
 </table>
 
+#### Updates
+
+You only download Open Nexys once. Each time the graphical interface opens, it asks GitHub whether there is a newer release. If there is, a bar at the top offers **Update now**: the new version is downloaded, checked against the SHA-256 GitHub publishes for it, put in place of the file or folder you are running, and started again with **Restart now**. **Help → Check for updates** checks on demand, and **Help → Check for updates at startup** turns the automatic check off. From the command line, `open-nexys update` does the same (`--check` only reports), including inside the AppImage (`./Open_Nexys-*.AppImage cli update`).
+
+This works for every release file above. A copy built from source is only told that a new release exists. If you installed into a folder you cannot write to, such as `C:\Program Files`, download the new release by hand. Set `OPEN_NEXYS_NO_UPDATE_CHECK=1` to never check. The VS Code extension itself updates through the Marketplace; to get a newer CLI for it, run its *Open Nexys: Download / Update the open-nexys CLI* command.
+
 ### Step 2: Choose a toolchain
 
 Open Nexys relies on external tools to synthesize the design. Choose one of the following toolchains:
@@ -193,6 +199,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 | `open-nexys ip mem …` | Generates block RAM or ROM, optionally initialized from a `.coe` file. See [IP cores](docs/IP_CORES.md). |
 | `open-nexys mcs design.bit` | Generates a flash image (`.mcs`) for use with other programming tools. |
 | `open-nexys info design.bit` | Displays information about the design and FPGA the bitstream was built for. |
+| `open-nexys update` | Updates Open Nexys in place to the latest release. `--check` only says whether there is one. |
 
 Common options include `--board 500k` or `--board 1200k`, `--top NAME` to specify the top-level entity when it cannot be determined automatically, `--backend ise` to use ISE instead of the open-source toolchain, and `-q` for quieter output.
 

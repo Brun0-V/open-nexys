@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 mod emulator;
 mod layout;
 mod rtl;
+mod updater;
 mod wave;
 
 const MAX_LOG_LINES: usize = 50_000;
@@ -103,7 +104,10 @@ fn main() -> eframe::Result<()> {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    eframe::run_native("Open Nexys", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    let r = eframe::run_native("Open Nexys", options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    // Updated and asked to restart: the new version.
+    updater::relaunch_if_asked();
+    r
 }
 
 /// Remembered between sessions.
@@ -112,6 +116,10 @@ fn main() -> eframe::Result<()> {
 struct Settings {
     ise_path: String,
     last_project: Option<PathBuf>,
+    /// Do not look for updates at startup.
+    no_update_check: bool,
+    /// The release the user chose to skip.
+    skip_version: Option<String>,
 }
 
 enum Msg {
@@ -202,6 +210,7 @@ struct App {
     wave_view: Option<wave::WaveView>,
     /// The board emulator window.
     emulator_view: Option<emulator::EmulatorView>,
+    updater: updater::Updater,
 }
 
 impl App {
@@ -219,6 +228,7 @@ impl App {
             rtl_view: None,
             wave_view: None,
             emulator_view: None,
+            updater: updater::Updater::new(),
             project: Project::new(cwd),
             project_path: None,
             analysis: Analysis::default(),
@@ -237,6 +247,9 @@ impl App {
         let arg = std::env::args_os().nth(1).map(PathBuf::from);
         if let Some(path) = arg.or_else(|| app.settings.last_project.clone()).filter(|p| p.exists()) {
             app.open_project(&path);
+        }
+        if !app.settings.no_update_check && !open_nexys_core::update::disabled() {
+            app.updater.check(&cc.egui_ctx, false);
         }
         if open_nexys_core::util::embedded_tools_pending() {
             let (tx, rx) = mpsc::channel();
@@ -965,6 +978,19 @@ impl App {
                 ui.label(format!("Open Nexys {}", env!("CARGO_PKG_VERSION")));
                 ui.label("Bitstreams for the Digilent Nexys 2 (Spartan-3E).");
                 ui.hyperlink_to("Project page", env!("CARGO_PKG_REPOSITORY"));
+                ui.separator();
+                if ui.add_enabled(!self.updater.busy(), egui::Button::new("Check for updates")).clicked() {
+                    ui.close_menu();
+                    self.updater.check(ui.ctx(), true);
+                }
+                let mut auto = !self.settings.no_update_check;
+                if ui
+                    .checkbox(&mut auto, "Check for updates at startup")
+                    .on_hover_text("Ask GitHub for the latest release each time Open Nexys opens")
+                    .changed()
+                {
+                    self.settings.no_update_check = !auto;
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let name = self
@@ -1575,6 +1601,14 @@ impl eframe::App for App {
         }
 
         egui::TopBottomPanel::top("menu").show(ctx, |ui| self.menu(ui));
+        match self.updater.show(ctx, self.settings.skip_version.as_deref()) {
+            updater::Action::None => {}
+            updater::Action::Skip(v) => self.settings.skip_version = Some(v),
+            updater::Action::Restart => {
+                self.updater.relaunch_on_exit();
+                self.request(ctx, PendingAction::Quit);
+            }
+        }
         // The form takes only the height it needs (scrolling past ~55% of the window); the
         // buttons sit right below it and the log fills whatever space is left.
         egui::TopBottomPanel::top("form").show(ctx, |ui| {

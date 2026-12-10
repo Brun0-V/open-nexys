@@ -20,6 +20,7 @@ pub mod rtl;
 pub mod runner;
 pub mod sim;
 pub mod ucf;
+pub mod update;
 pub mod usbjtag;
 pub mod util;
 pub mod verilog;

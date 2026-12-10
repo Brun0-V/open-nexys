@@ -125,6 +125,12 @@ enum Cmd {
     /// Windows: set up the board's USB driver for the built-in programmer (no Adept needed)
     #[command(subcommand)]
     Driver(DriverCmd),
+    /// Update to the latest release in place (the AppImage, the .exe, the release folder)
+    Update {
+        /// Only say whether there is a newer release
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 #[derive(Subcommand, Clone, Copy)]
@@ -414,6 +420,7 @@ fn main() -> ExitCode {
         Cmd::Mcs { bitfile, output, keep_startup_clock } => cmd_mcs(&bitfile, output, keep_startup_clock),
         Cmd::Ip(ip) => cmd_ip(ip),
         Cmd::Driver(d) => cmd_driver(d),
+        Cmd::Update { check } => cmd_update(check),
     };
     match result {
         Ok(code) => code,
@@ -968,6 +975,57 @@ fn collect_files(dir: &Path, depth: usize, sources: &mut Vec<PathBuf>, ucfs: &mu
             _ => {}
         }
     }
+}
+
+fn cmd_update(check: bool) -> Result<ExitCode, String> {
+    use open_nexys_core::update;
+    update::cleanup();
+    let install = update::Install::detect();
+    let r = update::latest()?;
+    let newer = r.is_newer();
+    let can = r.asset_for(&install).is_some();
+    if json_mode() {
+        emit(serde_json::json!({
+            "event": "update", "current": update::current(), "latest": r.version,
+            "newer": newer, "page": r.page, "install": install.describe(), "can_update": can,
+        }));
+    }
+    if !newer {
+        if !json_mode() {
+            println!("Open Nexys {} is the latest release.", update::current());
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !json_mode() {
+        println!("Open Nexys {} is available (this is {}): {}", r.version, update::current(), r.page);
+    }
+    if check {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !can {
+        return Err(format!(
+            "{} cannot update itself (not a release download, or the release lacks its file): \
+             download {} from {}",
+            install.describe(),
+            r.version,
+            r.page
+        ));
+    }
+    let mut last = u64::MAX;
+    update::update(&install, &r, &mut |done, total| {
+        let pct = (done * 100).checked_div(total).unwrap_or(0);
+        if pct != last && !json_mode() {
+            last = pct;
+            eprint!("\rDownloading: {pct}%");
+        }
+    })?;
+    if !json_mode() {
+        eprintln!();
+        println!("Updated {} to {}.", install.describe(), r.version);
+    } else {
+        emit(serde_json::json!({"event": "result", "ok": true, "updated": r.version}));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_info(path: &Path) -> Result<ExitCode, String> {

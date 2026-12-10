@@ -46,6 +46,11 @@ pub fn embedded_tools_pending() -> bool {
     embedded::pending()
 }
 
+/// Whether this executable was built with the tools inside (the release's single files).
+pub fn has_embedded_tools() -> bool {
+    cfg!(embedded_tools)
+}
+
 #[cfg(embedded_tools)]
 mod embedded {
     use std::fs;

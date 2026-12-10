@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/open-nexys-core", "crates/open-nexys-cli", "crates/open-nexys-gui", "crates/open-nexys-fabric", "crates/open-nexys-wordsim"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
 license = "AGPL-3.0-only"
 repository = "https://github.com/Brun0-V/open-nexys"

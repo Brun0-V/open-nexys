@@ -20,6 +20,9 @@ zstd = "0.13"
 serde_json = "1"
 # Reading waveforms (.ghw/.vcd/.fst) for the built-in viewer; the library behind Surfer.
 wellen = "0.25"
+# Updates: the latest GitHub release, downloaded and checked against its SHA-256.
+ureq = "2"
+sha2 = "0.10"
 open-nexys-fabric.workspace = true
 open-nexys-wordsim.workspace = true
 
