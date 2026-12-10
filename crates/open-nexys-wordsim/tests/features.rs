@@ -43,3 +43,67 @@ fn matches_yosys_sim() {
         }
     }
 }
+
+/// `$bmux` (what Yosys makes of an array read with a variable index): S picks one of A's
+/// words.
+#[test]
+fn reads_a_word_with_bmux() {
+    let words: [u64; 4] = [0x3, 0xa, 0x5, 0xc];
+    let a: Vec<String> = (0..16).map(|i| format!("\"{}\"", words[i / 4] >> (i % 4) & 1)).collect();
+    let json = format!(
+        r#"{{"modules": {{"m": {{
+            "ports": {{"s": {{"direction": "input", "bits": [2, 3]}},
+                       "y": {{"direction": "output", "bits": [4, 5, 6, 7]}}}},
+            "cells": {{"b": {{"type": "$bmux",
+                "parameters": {{"WIDTH": "00000000000000000000000000000100",
+                                "S_WIDTH": "00000000000000000000000000000010"}},
+                "connections": {{"A": [{}], "S": [2, 3], "Y": [4, 5, 6, 7]}}}}}},
+            "netnames": {{"s": {{"bits": [2, 3]}}, "y": {{"bits": [4, 5, 6, 7]}}}}}}}}}}"#,
+        a.join(", ")
+    );
+    for interpret in [true, false] {
+        let mut sim = Sim::new(&json, "m", &Options { interpret, ..Default::default() }).unwrap();
+        let (s, y) = (sim.input("s").unwrap(), sim.output("y").unwrap());
+        for (i, want) in words.iter().enumerate() {
+            sim.set_input(s, i as u64);
+            sim.run(0).unwrap();
+            assert_eq!(sim.outputs()[y], *want, "S = {i}, interpret {interpret}");
+        }
+    }
+}
+
+/// A register loaded with a constant (`q <= '1'` in a clocked process) takes it at the
+/// first edge, though nothing it reads ever changes.
+#[test]
+fn loads_a_constant_at_the_first_edge() {
+    // Enough other registers that the edges skip the quiet ones.
+    let mut cells = vec![r#""k": {"type": "$dff", "parameters": {"WIDTH": "1", "CLK_POLARITY": "1"},
+        "connections": {"CLK": [2], "D": ["1"], "Q": [3]}}"#
+        .to_string()];
+    for i in 0..6 {
+        cells.push(format!(
+            r#""r{i}": {{"type": "$dff", "parameters": {{"WIDTH": "1", "CLK_POLARITY": "1"}},
+            "connections": {{"CLK": [2], "D": [{}], "Q": [{}]}}}}"#,
+            if i == 0 { 4 } else { 10 + i - 1 },
+            10 + i
+        ));
+    }
+    let json = format!(
+        r#"{{"modules": {{"m": {{
+            "ports": {{"clk": {{"direction": "input", "bits": [2]}},
+                       "d": {{"direction": "input", "bits": [4]}},
+                       "q": {{"direction": "output", "bits": [3]}},
+                       "o": {{"direction": "output", "bits": [15]}}}},
+            "cells": {{{}}},
+            "netnames": {{}}}}}}}}"#,
+        cells.join(", ")
+    );
+    for interpret in [true, false] {
+        let opts = Options { interpret, clock: Some("clk".into()), ..Default::default() };
+        let mut sim = Sim::new(&json, "m", &opts).unwrap();
+        let q = sim.output("q").unwrap();
+        assert_eq!(sim.outputs()[q], 0, "before the first edge");
+        sim.run(3).unwrap();
+        assert_eq!(sim.outputs()[q], 1, "interpret {interpret}");
+    }
+}

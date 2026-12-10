@@ -125,6 +125,14 @@ enum Cmd {
     /// Windows: set up the board's USB driver for the built-in programmer (no Adept needed)
     #[command(subcommand)]
     Driver(DriverCmd),
+    /// List the bundled example projects, or copy one into a folder to build or emulate
+    Example {
+        /// The example to copy (default: list them)
+        name: Option<String>,
+        /// Folder to copy it into, as <dir>/<name> (default: the current directory)
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
     /// Update to the latest release in place (the AppImage, the .exe, the release folder)
     Update {
         /// Only say whether there is a newer release
@@ -421,6 +429,7 @@ fn main() -> ExitCode {
         Cmd::Ip(ip) => cmd_ip(ip),
         Cmd::Driver(d) => cmd_driver(d),
         Cmd::Update { check } => cmd_update(check),
+        Cmd::Example { name, dir } => cmd_example(name.as_deref(), &dir),
     };
     match result {
         Ok(code) => code,
@@ -977,6 +986,38 @@ fn collect_files(dir: &Path, depth: usize, sources: &mut Vec<PathBuf>, ucfs: &mu
     }
 }
 
+fn cmd_example(name: Option<&str>, dir: &Path) -> Result<ExitCode, String> {
+    use open_nexys_core::examples::{find, EXAMPLES};
+    let Some(name) = name else {
+        if json_mode() {
+            for e in EXAMPLES {
+                emit(
+                    serde_json::json!({ "event": "example", "name": e.name, "title": e.title, "about": e.about }),
+                );
+            }
+        } else {
+            for e in EXAMPLES {
+                println!("{CYAN}{:<22}{CYAN:#} {}", e.name, e.title);
+                println!("{:<22} {}", "", e.about);
+            }
+            println!("\nCopy one with `open-nexys example <name>`.");
+        }
+        return Ok(ExitCode::SUCCESS);
+    };
+    let names = || EXAMPLES.iter().map(|e| e.name).collect::<Vec<_>>().join(", ");
+    let e = find(name).ok_or_else(|| format!("no example {name} (there are: {})", names()))?;
+    let path = e.install(dir).map_err(|err| format!("copying {} into {}: {err}", e.name, dir.display()))?;
+    if json_mode() {
+        emit(serde_json::json!({ "event": "example", "name": e.name, "project": path }));
+    } else {
+        println!("{} copied to {}", e.title, path.parent().unwrap_or(dir).display());
+        let p = path.display();
+        println!("Build it with `open-nexys build --project {p}`, or run it on the emulated board with");
+        println!("`open-nexys emulate --project {p}`.");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_update(check: bool) -> Result<ExitCode, String> {
     use open_nexys_core::update;
     update::cleanup();
@@ -1132,7 +1173,10 @@ fn cmd_emulate(args: EmulateArgs) -> Result<ExitCode, String> {
         None => match (args.bitstream, source_emulator(&args.project)) {
             (false, Ok(e)) => (e, None),
             (gates, why) => {
-                let bit = project_bitfile(&args.project)?;
+                let bit = project_bitfile(&args.project).map_err(|e| match (&why, gates) {
+                    (Err(why), false) => format!("the sources could not be compiled: {why}"),
+                    _ => e,
+                })?;
                 if let (false, Err(why)) = (gates, why) {
                     if !json_mode() {
                         eprintln!("note: running the bitstream gate by gate: the sources could not be compiled ({why})");

@@ -1,0 +1,35 @@
+## Nexys 2 pins used by the pong example (the 500K and the 1200K boards alike).
+NET "clk" LOC = "B8";       # 50 MHz oscillator
+NET "clk" TNM_NET = "clk";
+TIMESPEC "TS_clk" = PERIOD "clk" 20 ns HIGH 50%;
+
+NET "btn<0>" LOC = "B18";   # BTN0
+NET "btn<1>" LOC = "D18";   # BTN1
+NET "btn<2>" LOC = "E18";   # BTN2
+NET "btn<3>" LOC = "H13";   # BTN3
+NET "cpu"    LOC = "G18";   # SW0
+NET "rst"    LOC = "R17";   # SW7
+
+NET "vga_red<0>" LOC = "R9";
+NET "vga_red<1>" LOC = "T8";
+NET "vga_red<2>" LOC = "R8";
+NET "vga_grn<0>" LOC = "N8";
+NET "vga_grn<1>" LOC = "P8";
+NET "vga_grn<2>" LOC = "P6";
+NET "vga_blu<1>" LOC = "U5";
+NET "vga_blu<2>" LOC = "U4";
+NET "hsync"      LOC = "T4";
+NET "vsync"      LOC = "U3";
+
+NET "seg<0>" LOC = "L18";   # CA
+NET "seg<1>" LOC = "F18";   # CB
+NET "seg<2>" LOC = "D17";   # CC
+NET "seg<3>" LOC = "D16";   # CD
+NET "seg<4>" LOC = "G14";   # CE
+NET "seg<5>" LOC = "J17";   # CF
+NET "seg<6>" LOC = "H14";   # CG
+NET "dp"     LOC = "C17";
+NET "an<0>"  LOC = "F17";
+NET "an<1>"  LOC = "H17";
+NET "an<2>"  LOC = "C18";
+NET "an<3>"  LOC = "F15";

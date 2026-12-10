@@ -69,6 +69,9 @@ pub const INPUTS: usize = 46;
 
 const VGA_MASK: u64 = 0x3ff << VGA;
 
+/// Cycles a digit stays shown after it was last lit (50 ms: longer than any refresh).
+const DIGIT_OFF: u64 = 2_500_000;
+
 /// The package pins of the Nexys 2's user controls and displays (Digilent's master UCF).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Board {
@@ -506,6 +509,8 @@ pub struct Emulator {
     engine: Engine,
     cycle: u64,
     digits: [Option<Digit>; 4],
+    /// The cycle each digit was last lit at.
+    lit_at: [u64; 4],
     /// Package pins the design reads that are not on the board model (they read 0).
     pub unmodeled: Vec<String>,
     /// The inputs the design reads.
@@ -634,6 +639,7 @@ impl Emulator {
             engine,
             cycle: 0,
             digits: [None; 4],
+            lit_at: [0; 4],
             unmodeled,
             reads,
             out_ports: vec![None; OUTPUTS],
@@ -731,6 +737,7 @@ impl Emulator {
             engine: Engine::Words { sim: Box::new(sim), map },
             cycle: 0,
             digits: [None; 4],
+            lit_at: [0; 4],
             unmodeled,
             reads,
             out_ports,
@@ -942,6 +949,7 @@ impl Emulator {
         }
         self.cycle = 0;
         self.digits = [None; 4];
+        self.lit_at = [0; 4];
         let levels = self.p.levels;
         self.p.reset();
         self.p.levels = levels;
@@ -1113,13 +1121,20 @@ impl Emulator {
         let cycles = self.cycle - start;
         let frac = |n: u64, of: u64| if of == 0 { 0.0 } else { n as f32 / of as f32 };
         for d in 0..4 {
-            if an_on[d] > 0 {
+            // A digit lit for under 1/256 of the window (the cycle or two the anodes are low
+            // at power-up, before the design drives them) is not seen.
+            if an_on[d] > 0 && an_on[d] * 256 >= cycles {
                 let s = seg_on[d];
                 let mut digit = Digit { dp: frac(s[DP - SEGS], an_on[d]), ..Default::default() };
                 for (k, v) in digit.segments.iter_mut().enumerate() {
                     *v = frac(s[k], an_on[d]);
                 }
                 self.digits[d] = Some(digit);
+                self.lit_at[d] = self.cycle;
+            } else if self.cycle - self.lit_at[d] > DIGIT_OFF {
+                // Kept between windows too short to see each digit of a multiplexed display
+                // lit, but a digit the design has left dark for long is dark.
+                self.digits[d] = None;
             }
         }
         let mut f = Frame {

@@ -110,7 +110,19 @@ Every project needs HDL source files and a `.ucf` file to assign the design's po
 - One or more **`.vhd`** files (or `.v` files for Verilog) containing your design.
 - A **`.ucf`** file specifying the pin assignments. For example, `NET "led<0>" LOC = "J14";` assigns a port to a board pin. The Digilent *Nexys 2 master UCF* lists all available pin assignments; copy the lines you need.
 
-The [examples/blinky](examples/blinky) folder contains a complete project you can use to get started.
+### Example projects
+
+Open Nexys comes with five complete projects to start from. In the graphical interface, **File → Open example projects** opens one. On the command line, `open-nexys example` lists them and `open-nexys example pong` copies one into the current folder.
+
+| Example | What it does |
+|---|---|
+| [Blink](examples/blinky) | The eight LEDs count in binary; BTN0 starts again. Comes with a testbench for the simulator. |
+| [Pong (VGA)](examples/pong) | Pong on a VGA monitor: BTN3/BTN2 and BTN1/BTN0 move the paddles, the score is on the display, SW0 lets the right paddle play by itself. |
+| [VGA test pictures](examples/vga_patterns) | Colour bars, all 256 colours, a checkerboard and moving stripes (SW1..SW0), and a bouncing square (SW7). |
+| [Keypad (PmodKYPD)](examples/pmod_keypad) | A 4×4 hex keypad on JA: the keys typed scroll across the display. |
+| [Signal generator (PmodENC + PmodDA2)](examples/pmod_signal_generator) | A knob on JA sets 1 to 99 kHz; two DACs on JB put out a sine, triangle, sawtooth or square wave and a cosine, to watch on the emulator's oscilloscope. |
+
+All five run on the emulated board as well as on a real one. Each opened example is copied to `Documents/OpenNexys/examples`, or to `OpenNexys/examples` in your home folder if there is no `Documents` folder; **Show the examples folder** in the same menu opens it. Your changes to the copy are kept: opening the example again opens your copy.
 
 ### Using the graphical interface
 
@@ -199,6 +211,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 | `open-nexys ip mem …` | Generates block RAM or ROM, optionally initialized from a `.coe` file. See [IP cores](docs/IP_CORES.md). |
 | `open-nexys mcs design.bit` | Generates a flash image (`.mcs`) for use with other programming tools. |
 | `open-nexys info design.bit` | Displays information about the design and FPGA the bitstream was built for. |
+| `open-nexys example` | Lists the example projects. `open-nexys example NAME` copies one into the current folder (`--dir` for another). |
 | `open-nexys update` | Updates Open Nexys in place to the latest release. `--check` only says whether there is one. |
 
 Common options include `--board 500k` or `--board 1200k`, `--top NAME` to specify the top-level entity when it cannot be determined automatically, `--backend ise` to use ISE instead of the open-source toolchain, and `-q` for quieter output.

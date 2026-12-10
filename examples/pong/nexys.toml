@@ -1,0 +1,8 @@
+[project]
+name = "pong"
+top = "pong"
+sources = ["pong.vhd"]
+constraints = "nexys2.ucf"
+
+[build]
+startup_clk = "jtag"

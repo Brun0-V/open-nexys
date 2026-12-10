@@ -280,6 +280,7 @@ const COMB: &[&str] = &[
     "$modfloor",
     "$mux",
     "$pmux",
+    "$bmux",
     "$bwmux",
     "$concat",
     "$slice",
@@ -509,6 +510,29 @@ pub(crate) fn compile(json: &Value, top: &str, opts: &Options) -> Result<Compile
                     }
                     if sbits.is_empty() {
                         cx.ops.push(Op::Un { d, op: Un::Pos, a: Arg { slot: cur, w, signed: false }, w });
+                    }
+                }
+                "$bmux" => {
+                    // A holds 2^|S| words of |Y| bits: a tree of muxes, S's low bit first.
+                    let (abits, sbits) = (conn(c, "A")?, conn(c, "S")?);
+                    let n = w as usize;
+                    let mut level = vec![];
+                    for word in abits.chunks(n) {
+                        level.push(cx.sig(word)?);
+                    }
+                    for (k, sb) in sbits.iter().enumerate() {
+                        let s = cx.sig(&[*sb])?;
+                        let mut next = vec![];
+                        for pair in level.chunks(2) {
+                            let t = if k + 1 == sbits.len() { d } else { cx.new_slot(w, Kind::Comb, 0) };
+                            cx.ops.push(Op::Mux { d: t, a: pair[0], b: pair[1], s });
+                            next.push(t);
+                        }
+                        level = next;
+                    }
+                    if sbits.is_empty() {
+                        let a = Arg { slot: level[0], w, signed: false };
+                        cx.ops.push(Op::Un { d, op: Un::Pos, a, w });
                     }
                 }
                 "$concat" => {
@@ -1031,7 +1055,8 @@ impl Compiled {
                 | ff.aload.map_or(0, |(c, ad)| sm(c.slot) | sm(ad))
                 | ff.set.map_or(0, |x| sm(x.0))
                 | ff.clr.map_or(0, |x| sm(x.0));
-            if m & hot != 0 {
+            // Reading nothing that changes (a constant): its first edge still loads it.
+            if m & hot != 0 || m == 0 {
                 u64::MAX
             } else {
                 m

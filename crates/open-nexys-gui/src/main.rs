@@ -323,6 +323,21 @@ impl App {
         }
     }
 
+    /// Copy a bundled example to the examples folder (keeping the user's changes to an
+    /// earlier copy) and open it.
+    fn open_example(&mut self, ctx: &egui::Context, e: &open_nexys_core::examples::Example) {
+        let Some(dir) = open_nexys_core::examples::default_dir() else {
+            self.notice = Some("✖ No home folder to copy the example to".into());
+            return;
+        };
+        match e.install(&dir) {
+            Ok(path) => self.request(ctx, PendingAction::Open(Some(path))),
+            Err(err) => {
+                self.notice = Some(format!("✖ Could not copy the example to {}: {err}", dir.display()))
+            }
+        }
+    }
+
     /// Run `action` now, or first ask whether to save unsaved changes.
     fn request(&mut self, ctx: &egui::Context, action: PendingAction) {
         if self.is_dirty() {
@@ -900,6 +915,26 @@ impl App {
                     ui.close_menu();
                     self.request(ui.ctx(), PendingAction::Open(None));
                 }
+                ui.menu_button("Open example projects", |ui| {
+                    for e in open_nexys_core::examples::EXAMPLES {
+                        if ui.button(e.title).on_hover_text(e.about).clicked() {
+                            ui.close_menu();
+                            self.open_example(ui.ctx(), e);
+                        }
+                    }
+                    if let Some(dir) = open_nexys_core::examples::default_dir() {
+                        ui.separator();
+                        let hint = format!(
+                            "{}\nAn example is copied here when first opened; your changes to it are kept.",
+                            dir.display()
+                        );
+                        if ui.button("Show the examples folder").on_hover_text(hint).clicked() {
+                            ui.close_menu();
+                            let _ = std::fs::create_dir_all(&dir);
+                            open_folder(&dir);
+                        }
+                    }
+                });
                 if ui.button("Save project").clicked() {
                     ui.close_menu();
                     self.save_project(false);

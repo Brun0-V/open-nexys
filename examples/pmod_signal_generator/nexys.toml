@@ -1,0 +1,8 @@
+[project]
+name = "pmod_signal_generator"
+top = "pmod_signal_generator"
+sources = ["pmod_signal_generator.vhd"]
+constraints = "nexys2.ucf"
+
+[build]
+startup_clk = "jtag"

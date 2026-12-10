@@ -1,0 +1,38 @@
+## Nexys 2 (XC3S500E) pins used by the pmod_keypad example, a PmodKYPD on JA.
+## LD4..LD7 sit on other pins on the 1200K board (E16, P16, E4, P4).
+NET "clk" LOC = "B8";       # 50 MHz oscillator
+NET "clk" TNM_NET = "clk";
+TIMESPEC "TS_clk" = PERIOD "clk" 20 ns HIGH 50%;
+
+NET "btn" LOC = "B18";      # BTN0
+
+NET "kypd_col<3>" LOC = "L15";  # JA1  COL4
+NET "kypd_col<2>" LOC = "K12";  # JA2  COL3
+NET "kypd_col<1>" LOC = "L17";  # JA3  COL2
+NET "kypd_col<0>" LOC = "M15";  # JA4  COL1
+NET "kypd_row<3>" LOC = "K13" | PULLUP;  # JA7  ROW4
+NET "kypd_row<2>" LOC = "L16" | PULLUP;  # JA8  ROW3
+NET "kypd_row<1>" LOC = "M14" | PULLUP;  # JA9  ROW2
+NET "kypd_row<0>" LOC = "M16" | PULLUP;  # JA10 ROW1
+
+NET "led<0>" LOC = "J14";  # LD0
+NET "led<1>" LOC = "J15";  # LD1
+NET "led<2>" LOC = "K15";  # LD2
+NET "led<3>" LOC = "K14";  # LD3
+NET "led<4>" LOC = "E17";  # LD4
+NET "led<5>" LOC = "P15";  # LD5
+NET "led<6>" LOC = "F4";   # LD6
+NET "led<7>" LOC = "R4";   # LD7
+
+NET "seg<0>" LOC = "L18";   # CA
+NET "seg<1>" LOC = "F18";   # CB
+NET "seg<2>" LOC = "D17";   # CC
+NET "seg<3>" LOC = "D16";   # CD
+NET "seg<4>" LOC = "G14";   # CE
+NET "seg<5>" LOC = "J17";   # CF
+NET "seg<6>" LOC = "H14";   # CG
+NET "dp"     LOC = "C17";
+NET "an<0>"  LOC = "F17";
+NET "an<1>"  LOC = "H17";
+NET "an<2>"  LOC = "C18";
+NET "an<3>"  LOC = "F15";

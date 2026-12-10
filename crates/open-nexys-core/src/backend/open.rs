@@ -294,7 +294,14 @@ impl OpenBackend {
         if !status.success() {
             return Err(BuildError::StageFailed { stage, code: status.code(), errors, hint: None });
         }
-        Ok(work.join(out))
+        let path = work.join(out);
+        let json = fs::read_to_string(&path)
+            .map_err(|e| BuildError::io(format!("reading {}", path.display()), e))?;
+        let fixed = restore_vhdl_ranges(json.clone(), project, top);
+        if fixed != json {
+            fs::write(&path, fixed).map_err(|e| BuildError::io(format!("writing {}", path.display()), e))?;
+        }
+        Ok(path)
     }
 
     fn ghdl(&self) -> Option<PathBuf> {
@@ -426,6 +433,53 @@ struct DesignInput {
     copies: Vec<(String, String)>,
     errors: Vec<String>,
     warnings: usize,
+}
+
+/// GHDL numbers a VHDL port's bits from 0 whatever its range: `v(2 downto 1)` comes out
+/// of Yosys as bits 1..0, `v(0 to 7)` as 7..0. Put the ranges the top entity declares back
+/// in the netlist (`offset`, `upto` of its ports and their nets), so that the UCF's `v<2>`
+/// finds its bit. A Verilog top, or one the scan cannot read, is left as it is.
+fn restore_vhdl_ranges(json: String, project: &crate::project::Project, top: &str) -> String {
+    let vhdl: Vec<&PathBuf> = project.sources.iter().filter(|p| is_vhdl(p)).collect();
+    let Some(entity) = crate::vhdl::scan_files(&vhdl).ok().and_then(|s| s.entity(top).cloned()) else {
+        return json;
+    };
+    let ranges: Vec<(String, i64, bool, usize)> = entity
+        .ports
+        .iter()
+        .filter_map(|p| {
+            let (l, r) = p.range?;
+            let (lo, upto) = (l.min(r), l < r);
+            (lo != 0 || upto)
+                .then(|| (p.name.to_ascii_lowercase(), lo, upto, (l - r).unsigned_abs() as usize + 1))
+        })
+        .collect();
+    if ranges.is_empty() {
+        return json;
+    }
+    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(&json) else { return json };
+    let Some(modules) = root.get_mut("modules").and_then(|m| m.as_object_mut()) else { return json };
+    let Some(module) = modules.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(top)).map(|(_, m)| m) else {
+        return json;
+    };
+    for section in ["ports", "netnames"] {
+        let Some(items) = module.get_mut(section).and_then(|s| s.as_object_mut()) else { continue };
+        for (name, item) in items.iter_mut() {
+            let Some(&(_, lo, upto, w)) = ranges.iter().find(|r| r.0 == name.to_ascii_lowercase()) else {
+                continue;
+            };
+            let Some(obj) = item.as_object_mut() else { continue };
+            let bits = obj.get("bits").and_then(|b| b.as_array()).map_or(0, Vec::len);
+            if bits != w || obj.contains_key("offset") || obj.contains_key("upto") {
+                continue;
+            }
+            obj.insert("offset".into(), lo.into());
+            if upto {
+                obj.insert("upto".into(), 1.into());
+            }
+        }
+    }
+    serde_json::to_string(&root).unwrap_or(json)
 }
 
 fn map_paths(copies: &[(String, String)], mut line: String) -> String {
@@ -571,6 +625,7 @@ impl Backend for OpenBackend {
         events(BuildEvent::StageStarted { name: stage, index: 1, total: STAGES });
         let json = fs::read_to_string(work.join(format!("{top}.json")))
             .map_err(|e| BuildError::io("reading the synthesized netlist", e))?;
+        let json = restore_vhdl_ranges(json, project, top);
         let ucf = read_ucf(&ucf_path)?;
         let fabric = open_nexys_fabric::Fabric::load()
             .map_err(|e| BuildError::NotImplemented(format!("device database: {e}")))?;
@@ -649,7 +704,36 @@ impl Backend for OpenBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_period;
+    use super::{parse_period, restore_vhdl_ranges};
+
+    /// GHDL's netlist of `v(2 downto 1)`, `a(0 to 3)`: the declared ranges put back.
+    #[test]
+    fn restores_vhdl_port_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        let vhd = dir.path().join("t.vhd");
+        std::fs::write(
+            &vhd,
+            "library ieee; use ieee.std_logic_1164.all;\n\
+             entity T is port (a : in std_logic_vector(0 to 3); v : out std_logic_vector(2 downto 1);\n\
+             w : out std_logic_vector(7 downto 0)); end T;\n\
+             architecture r of T is begin end r;\n",
+        )
+        .unwrap();
+        let mut project = crate::project::Project::new(dir.path());
+        project.sources = vec![vhd];
+        let json = r#"{"modules": {"t": {"ports": {"a": {"bits": [2, 3, 4, 5]}, "v": {"bits": [6, 7]},
+            "w": {"bits": [8, 9, 10, 11, 12, 13, 14, 15]}},
+            "netnames": {"v": {"bits": [6, 7]}}}}}"#;
+        let out: serde_json::Value =
+            serde_json::from_str(&restore_vhdl_ranges(json.into(), &project, "t")).unwrap();
+        let m = &out["modules"]["t"];
+        assert_eq!(m["ports"]["v"]["offset"], 1);
+        assert_eq!(m["netnames"]["v"]["offset"], 1);
+        assert!(m["ports"]["v"].get("upto").is_none());
+        assert_eq!(m["ports"]["a"]["offset"], 0);
+        assert_eq!(m["ports"]["a"]["upto"], 1);
+        assert!(m["ports"]["w"].get("offset").is_none(), "7 downto 0 needs nothing");
+    }
 
     #[test]
     fn periods() {

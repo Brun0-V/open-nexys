@@ -1,0 +1,8 @@
+[project]
+name = "vga_patterns"
+top = "vga_patterns"
+sources = ["vga_patterns.vhd"]
+constraints = "nexys2.ucf"
+
+[build]
+startup_clk = "jtag"

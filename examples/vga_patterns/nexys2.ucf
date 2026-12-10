@@ -1,0 +1,34 @@
+## Nexys 2 (XC3S500E) pins used by the vga_patterns example.
+## LD4..LD7 sit on other pins on the 1200K board (E16, P16, E4, P4).
+NET "clk" LOC = "B8";       # 50 MHz oscillator
+NET "clk" TNM_NET = "clk";
+TIMESPEC "TS_clk" = PERIOD "clk" 20 ns HIGH 50%;
+
+NET "sw<0>"  LOC = "G18";   # SW0
+NET "sw<1>"  LOC = "H18";   # SW1
+NET "sw<2>"  LOC = "K18";   # SW2
+NET "sw<3>"  LOC = "K17";   # SW3
+NET "sw<4>"  LOC = "L14";   # SW4
+NET "sw<5>"  LOC = "L13";   # SW5
+NET "sw<6>"  LOC = "N17";   # SW6
+NET "sw<7>"  LOC = "R17";   # SW7
+
+NET "led<0>" LOC = "J14";   # LD0
+NET "led<1>" LOC = "J15";   # LD1
+NET "led<2>" LOC = "K15";   # LD2
+NET "led<3>" LOC = "K14";   # LD3
+NET "led<4>" LOC = "E17";   # LD4
+NET "led<5>" LOC = "P15";   # LD5
+NET "led<6>" LOC = "F4";    # LD6
+NET "led<7>" LOC = "R4";    # LD7
+
+NET "vga_red<0>" LOC = "R9";
+NET "vga_red<1>" LOC = "T8";
+NET "vga_red<2>" LOC = "R8";
+NET "vga_grn<0>" LOC = "N8";
+NET "vga_grn<1>" LOC = "P8";
+NET "vga_grn<2>" LOC = "P6";
+NET "vga_blu<1>" LOC = "U5";
+NET "vga_blu<2>" LOC = "U4";
+NET "hsync"      LOC = "T4";
+NET "vsync"      LOC = "U3";

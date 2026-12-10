@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.2: example projects
+
+Released together with `open-nexys` 0.8.2. The extension itself is unchanged.
+
+- Five example projects come with the program: blink, pong and test pictures on VGA, a
+  PmodKYPD keypad, and a signal generator with PmodENC and PmodDA2. In the desktop app
+  they are under *File → Open example projects*; `open-nexys example <name>` copies one.
+- The emulator loads registers that hold a constant, reads arrays with a variable index,
+  and blanks digits the design turns off.
+- The open flow keeps VHDL port ranges such as `vga_blu(2 downto 1)`, so the `.ucf` pins
+  reach the right bits.
+
 ## 0.8.1: updates itself
 
 Released together with `open-nexys` 0.8.1. The extension itself is unchanged.
