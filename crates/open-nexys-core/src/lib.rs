@@ -7,6 +7,7 @@
 
 pub mod adept;
 pub mod backend;
+pub mod board;
 pub mod check;
 pub mod device;
 pub mod diagnostics;
@@ -15,6 +16,7 @@ pub mod examples;
 pub mod flash;
 pub mod ip;
 pub mod layout;
+pub mod pinplan;
 pub mod program;
 pub mod project;
 pub mod rtl;

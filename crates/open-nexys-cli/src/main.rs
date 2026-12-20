@@ -139,6 +139,24 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
+    /// Write a .ucf for the top entity: pins kept from the project's .ucf, the rest matched
+    /// to board resources by port name (led -> LD0..7, sw -> switches, clk -> oscillator, ...)
+    Ucf(UcfArgs),
+}
+
+#[derive(Args)]
+struct UcfArgs {
+    #[command(flatten)]
+    input: InputArgs,
+    /// Where to write the .ucf (default: print it)
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<PathBuf>,
+    /// Overwrite the output file if it exists
+    #[arg(long)]
+    force: bool,
+    /// Ignore the existing .ucf and assign every pin by name
+    #[arg(long)]
+    fresh: bool,
 }
 
 #[derive(Subcommand, Clone, Copy)]
@@ -430,6 +448,7 @@ fn main() -> ExitCode {
         Cmd::Driver(d) => cmd_driver(d),
         Cmd::Update { check } => cmd_update(check),
         Cmd::Example { name, dir } => cmd_example(name.as_deref(), &dir),
+        Cmd::Ucf(args) => cmd_ucf(args),
     };
     match result {
         Ok(code) => code,
@@ -1082,6 +1101,94 @@ fn cmd_info(path: &Path) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_ucf(args: UcfArgs) -> Result<ExitCode, String> {
+    use open_nexys_core::pinplan;
+    let project = load_project(&args.input)?;
+    let analysis = project.analyze();
+    let top = analysis.top.as_deref().and_then(|t| analysis.scan.entity(t)).ok_or_else(|| {
+        let why: Vec<String> = analysis
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error && d.file.is_none())
+            .map(|d| d.message.clone())
+            .collect();
+        format!(
+            "no top entity to plan pins for{}",
+            if why.is_empty() { String::new() } else { format!(": {}", why.join("; ")) }
+        )
+    })?;
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let output = args.output.as_ref().map(|o| cwd.join(o));
+    if let Some(out) = output.as_ref().filter(|o| o.exists() && !args.force) {
+        return Err(format!("{} already exists (use --force to overwrite)", out.display()));
+    }
+    let source = if args.fresh { None } else { project.constraints.as_deref() };
+    let (mut plan, report) = pinplan::plan_from_file(top, &project.device, source)?;
+    let kept = plan.assigned();
+    let matched = plan.auto_assign();
+    let text = plan.to_ucf();
+    let unassigned: Vec<String> = plan.rows.iter().filter(|r| r.loc.is_empty()).map(|r| r.net()).collect();
+    let dropped = report.map(|r| r.dropped).unwrap_or_default();
+    let problems: Vec<_> = plan
+        .check(top, open_nexys_core::check::CheckOptions::default())
+        .into_iter()
+        .map(|(_, d)| d)
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    if let Some(out) = &output {
+        std::fs::write(out, &text).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+    }
+    if json_mode() {
+        emit(serde_json::json!({
+            "event": "result",
+            "ok": problems.is_empty(),
+            "top": plan.top,
+            "assigned": plan.assigned(),
+            "total": plan.rows.len(),
+            "kept": kept,
+            "matched": matched,
+            "unassigned": unassigned,
+            "dropped": dropped,
+            "errors": problems.iter().map(|d| d.message.clone()).collect::<Vec<_>>(),
+            "output": output.as_ref().map(|o| o.display().to_string()),
+            "ucf": output.is_none().then_some(&text),
+        }));
+    } else {
+        if output.is_none() {
+            print!("{text}");
+            let _ = std::io::stdout().flush();
+        }
+        print_diagnostics(&problems);
+        eprintln!(
+            "{}/{} I/Os assigned ({kept} from {}, {matched} matched by name) for `{}`",
+            plan.assigned(),
+            plan.rows.len(),
+            source.map(|p| p.display().to_string()).unwrap_or_else(|| "no .ucf".into()),
+            plan.top
+        );
+        if !unassigned.is_empty() {
+            eprintln!("{YELLOW}unassigned:{YELLOW:#} {}", unassigned.join(", "));
+        }
+        if !plan.unexpanded.is_empty() {
+            eprintln!(
+                "{YELLOW}note:{YELLOW:#} the width of {} is unknown (a type from a package); add their pins by hand",
+                plan.unexpanded.join(", ")
+            );
+        }
+        if !dropped.is_empty() {
+            eprintln!(
+                "{YELLOW}note:{YELLOW:#} left out nets that are not ports of `{}`: {}",
+                plan.top,
+                dropped.join(", ")
+            );
+        }
+        if let Some(out) = &output {
+            eprintln!("{GREEN}wrote{GREEN:#} {}", out.display());
+        }
+    }
+    Ok(if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn plural(n: usize) -> &'static str {

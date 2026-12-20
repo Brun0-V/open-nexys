@@ -23,6 +23,7 @@ VHDL ─┬─► XST ────────► NGDBuild ─► MAP ─► PAR
 - [x] Platform Flash images (`.mcs`, written natively, no `promgen`) and `program --flash`
 - [x] IP cores: DCM clock generator and block RAM/ROM with init files (`open-nexys ip`, see [IP_CORES.md](IP_CORES.md))
 - [x] VS Code extension (`editors/vscode`): commands, Problems-panel diagnostics, tasks, UCF highlighting, IP wizards
+- [x] I/O Planner (GUI tab and `open-nexys ucf`): pin table with board resources, generates or edits the `.ucf`
 - [x] Program-and-verify on real hardware (Nexys 2 500K, checked over JTAG boundary scan)
 - [x] Simulation: `open-nexys sim` runs a VHDL testbench with GHDL and writes a waveform
 - [x] Chip layout view in the GUI: placement and routing of open-flow builds (`build/<top>.layout.json`)

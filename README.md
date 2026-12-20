@@ -108,7 +108,7 @@ If something is missing or misconfigured, `doctor` reports it along with instruc
 Every project needs HDL source files and a `.ucf` file to assign the design's ports to physical pins.
 
 - One or more **`.vhd`** files (or `.v` files for Verilog) containing your design.
-- A **`.ucf`** file specifying the pin assignments. For example, `NET "led<0>" LOC = "J14";` assigns a port to a board pin. The Digilent *Nexys 2 master UCF* lists all available pin assignments; copy the lines you need.
+- A **`.ucf`** file specifying the pin assignments. For example, `NET "led<0>" LOC = "J14";` assigns a port to a board pin. The Digilent *Nexys 2 master UCF* lists all available pin assignments; copy the lines you need, or let the **I/O Planner** write the file for you (see below).
 
 ### Example projects
 
@@ -128,9 +128,18 @@ All five run on the emulated board as well as on a real one. Each opened example
 
 1. Add your `.vhd` and `.ucf` files by dragging them into the window, or use *Add HDL files…* and *Choose .ucf…*.
 2. Select your board: **Nexys 2 500K** or **1200K**. The FPGA chip marking identifies which version you have: XC3S500E or XC3S1200E.
-3. Fix any issues reported under *Checks*.
-4. Click **▶ Build bitstream**. A simple design typically takes about 20 seconds to build (a minute or more with ISE).
-5. Connect the board, switch it on, and click **⚡ Program FPGA**. On Linux, the first time you do this Open Nexys asks for your password to allow access to the board over USB.
+3. No `.ucf` yet? Click **Generate with I/O Planner…** (see below).
+4. Fix any issues reported under *Checks*.
+5. Click **▶ Build bitstream**. A simple design typically takes about 20 seconds to build (a minute or more with ISE).
+6. Connect the board, switch it on, and click **⚡ Program FPGA**. On Linux, the first time you do this Open Nexys asks for your password to allow access to the board over USB.
+
+The **I/O Planner** tab lists every port bit of your top entity (`led<0>`, `led<1>`, …) in a table. For each one you pick a **board resource** (an LED, a switch, the 50 MHz clock, a Pmod pin…) and, if you need them, the I/O standard, drive, slew, pull-up and clock period. The board's resources are listed on the right; the ones already used are crossed out, and clicking one places the selected port on it.
+
+- With no `.ucf` yet, ports are matched to resources by name to start you off: `clk` goes to the oscillator, `led` to LD0–LD7, `sw` to the switches, and `btn`, `seg`, `an`, `dp`, `hsync`/`vsync`, `vga_red`… to theirs.
+- With a `.ucf`, the table shows what it says, and you can edit it there.
+- **Save .ucf** writes the file and uses it in the project. It rewrites the whole file, so comments in a `.ucf` you wrote by hand are not kept (you are asked first).
+- Problems (two ports on one pin, an output on an input-only pin…) show up in red as you go.
+- Switching between the 500K and 1200K boards moves LD4–LD7 to the other board's pins.
 
 To simulate, add a testbench (an entity without ports) to the sources and click **⏵ Simulate**. Open Nexys runs it with GHDL, reports failed `assert`s and opens the **waveform viewer**: pick signals from the tree on the left, scroll to zoom, drag to pan and click to place a cursor that reads every value (←/→ jump to the selected signal's previous/next change). Vectors show in hex, binary or decimal (right-click a name), state machines by their state names, and each `assert`/`report` is marked on the time ruler where it fired. **File › Open waveform file…** opens any `.ghw`, `.vcd` or `.fst`; **Open in Surfer** hands the run to [Surfer](https://surfer-project.org) or GTKWave when one is installed.
 
@@ -170,6 +179,8 @@ You can also build a design without a project file by specifying the source and 
 open-nexys build -s top.vhd -s uart.vhd -u nexys2.ucf
 ```
 
+To make a `.ucf` from the command line, `open-nexys ucf -o nexys2.ucf` writes one for the top entity. It keeps the pins of the project's `.ucf` if there is one, matches the other ports to board resources by name (like the I/O Planner), and lists what's left unassigned.
+
 ### Using VS Code
 
 Open your project folder in VS Code. You can build and program using the **▶** button on a `.vhd` or `.ucf` file, the *Open Nexys* item in the status bar, or the following keyboard shortcuts:
@@ -206,6 +217,7 @@ See [Programming the board](docs/PROGRAMMING.md) for further details, including 
 | `open-nexys program --flash` | Writes the bitstream to flash memory so it loads at startup. |
 | `open-nexys driver install` | Windows: sets up the board's USB driver for the built-in programmer (done for you the first time you program from the graphical interface). `driver status` shows it, `driver remove` undoes it. |
 | `open-nexys init` | Creates a `nexys.toml` project file from the files in the folder. |
+| `open-nexys ucf -o nexys2.ucf` | Writes a `.ucf` for the top entity, matching ports to board resources by name. `--fresh` ignores the existing `.ucf`. |
 | `open-nexys doctor` | Checks which tools are installed and reports anything missing. |
 | `open-nexys ip dcm --freq 25` | Generates a clock generator, e.g. 25 MHz from a 50 MHz clock. See [IP cores](docs/IP_CORES.md). |
 | `open-nexys ip mem …` | Generates block RAM or ROM, optionally initialized from a `.coe` file. See [IP cores](docs/IP_CORES.md). |

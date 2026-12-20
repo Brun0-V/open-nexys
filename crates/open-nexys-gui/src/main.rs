@@ -1,6 +1,8 @@
 //! Open Nexys GUI: pick VHDL + UCF files, press Build, get a .bit file.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod planner;
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
@@ -140,6 +142,13 @@ struct Running {
     notice: Option<String>,
 }
 
+/// The two pages of the window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Project,
+    Planner,
+}
+
 /// Something that would throw away unsaved changes, waiting for the user's answer.
 #[derive(Clone)]
 enum PendingAction {
@@ -211,6 +220,9 @@ struct App {
     /// The board emulator window.
     emulator_view: Option<emulator::EmulatorView>,
     updater: updater::Updater,
+    tab: Tab,
+    /// The I/O planner's table, made when the tab is first opened.
+    planner: Option<planner::Planner>,
 }
 
 impl App {
@@ -229,6 +241,8 @@ impl App {
             wave_view: None,
             emulator_view: None,
             updater: updater::Updater::new(),
+            tab: Tab::Project,
+            planner: None,
             project: Project::new(cwd),
             project_path: None,
             analysis: Analysis::default(),
@@ -286,11 +300,16 @@ impl App {
     }
 
     fn is_dirty(&self) -> bool {
-        self.project != self.saved
+        self.project != self.saved || self.planner_dirty()
+    }
+
+    fn planner_dirty(&self) -> bool {
+        self.planner.as_ref().is_some_and(|p| p.dirty)
     }
 
     /// Forget everything shown about the previous project: log, result and status line.
     fn reset_view(&mut self) {
+        self.planner = None;
         self.log.clear();
         self.notice = None;
         self.outcome = None;
@@ -476,7 +495,11 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label("The project has changes that are not saved. Save them first?");
+                ui.label(if self.planner_dirty() {
+                    "The I/O plan or the project has changes that are not saved. Save them first?"
+                } else {
+                    "The project has changes that are not saved. Save them first?"
+                });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
@@ -493,8 +516,9 @@ impl App {
         match answer {
             Some(1) => {
                 self.pending = None;
-                // Only go on when the project really was saved (not cancelled or failed).
-                if self.save_project(false) {
+                // Only go on when everything really was saved (not cancelled or failed).
+                let ucf_saved = !self.planner_dirty() || self.save_ucf(false);
+                if ucf_saved && (self.project == self.saved || self.save_project(false)) {
                     self.perform(ctx, action);
                 }
             }
@@ -1097,6 +1121,14 @@ impl App {
                         changed = true;
                     }
                 }
+                let (label, tip) = if self.project.constraints.is_some() {
+                    ("Edit in I/O Planner…", "Edit the pins in a table, next to the board's resources")
+                } else {
+                    ("Generate with I/O Planner…", "Make a .ucf by picking a board resource for each port")
+                };
+                if ui.button(label).on_hover_text(tip).clicked() {
+                    self.open_planner();
+                }
             });
             ui.end_row();
 
@@ -1618,6 +1650,7 @@ impl eframe::App for App {
         if self.needs_analysis && self.running.is_none() {
             self.analysis = self.project.analyze();
             self.needs_analysis = false;
+            self.sync_planner();
         }
 
         let title = format!(
@@ -1644,38 +1677,51 @@ impl eframe::App for App {
                 self.request(ctx, PendingAction::Quit);
             }
         }
-        // The form takes only the height it needs (scrolling past ~55% of the window); the
-        // buttons sit right below it and the log fills whatever space is left.
-        egui::TopBottomPanel::top("form").show(ctx, |ui| {
-            let max = ctx.screen_rect().height() * 0.55;
-            egui::ScrollArea::vertical()
-                .max_height(max)
-                .min_scrolled_height(max)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    if self.project.sources.is_empty() {
-                        ui.label(
-                            RichText::new(
-                                "Drop your .vhd and .ucf files here, or open a nexys.toml project.",
-                            )
-                            .italics(),
-                        );
-                        ui.add_space(6.0);
-                    }
-                    self.design_section(ui);
-                    ui.add_space(8.0);
-                    self.options_section(ui);
-                    ui.add_space(8.0);
-                    ui.separator();
-                    self.checks_section(ui);
-                });
+        egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.tab, Tab::Project, RichText::new("Project").strong());
+                let label = if self.planner_dirty() { "I/O Planner *" } else { "I/O Planner" };
+                if ui.selectable_label(self.tab == Tab::Planner, RichText::new(label).strong()).clicked() {
+                    self.open_planner();
+                }
+            });
         });
-        egui::TopBottomPanel::top("actions").show(ctx, |ui| {
-            ui.add_space(4.0);
-            self.actions_section(ui, ctx);
-            ui.add_space(2.0);
-        });
-        egui::CentralPanel::default().show(ctx, |ui| self.log_panel(ui));
+        if self.tab == Tab::Planner {
+            self.planner_ui(ctx);
+        } else {
+            // The form takes only the height it needs (scrolling past ~55% of the window); the
+            // buttons sit right below it and the log fills whatever space is left.
+            egui::TopBottomPanel::top("form").show(ctx, |ui| {
+                let max = ctx.screen_rect().height() * 0.55;
+                egui::ScrollArea::vertical()
+                    .max_height(max)
+                    .min_scrolled_height(max)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        if self.project.sources.is_empty() {
+                            ui.label(
+                                RichText::new(
+                                    "Drop your .vhd and .ucf files here, or open a nexys.toml project.",
+                                )
+                                .italics(),
+                            );
+                            ui.add_space(6.0);
+                        }
+                        self.design_section(ui);
+                        ui.add_space(8.0);
+                        self.options_section(ui);
+                        ui.add_space(8.0);
+                        ui.separator();
+                        self.checks_section(ui);
+                    });
+            });
+            egui::TopBottomPanel::top("actions").show(ctx, |ui| {
+                ui.add_space(4.0);
+                self.actions_section(ui, ctx);
+                ui.add_space(2.0);
+            });
+            egui::CentralPanel::default().show(ctx, |ui| self.log_panel(ui));
+        }
         if let Some(v) = &mut self.layout_view {
             v.show(ctx);
             if !v.open {

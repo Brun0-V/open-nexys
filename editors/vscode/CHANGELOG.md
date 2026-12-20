@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.3: I/O planner
+
+Released together with `open-nexys` 0.8.3. The extension itself is unchanged.
+
+- The desktop app has an *I/O Planner* tab, like Xilinx PlanAhead's: a table of the top
+  entity's port bits where each gets a board resource (an LED, a switch, the clock, a Pmod
+  pin…) and, if needed, its I/O standard, drive, slew, pull and clock period. The board's
+  resources are listed beside it, the used ones crossed out. It reads an existing `.ucf`
+  or, with none, matches ports to resources by name, and writes the `.ucf` back.
+- `open-nexys ucf -o nexys2.ucf` does the same from the command line.
+
 ## 0.8.2: example projects
 
 Released together with `open-nexys` 0.8.2. The extension itself is unchanged.
