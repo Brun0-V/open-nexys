@@ -27,7 +27,7 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
 
 /// The tools shipped with release packages (Yosys, GHDL, openFPGALoader; see
 /// `packaging/tools/bundle-tools.sh`): a `tools` folder next to the executable, or the copy
-/// embedded in the executable, unpacked on first use. `None` when there are none.
+/// inside the executable, unpacked on first use. `None` when there are none.
 pub fn bundled_tools_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     // Resolve symlinks (an `open-nexys` linked into ~/.local/bin). Not on Windows: there
@@ -46,19 +46,57 @@ pub fn embedded_tools_pending() -> bool {
     embedded::pending()
 }
 
-/// Whether this executable was built with the tools inside (the release's single files).
+/// Whether this executable carries the tools inside (the release's single files).
 pub fn has_embedded_tools() -> bool {
-    cfg!(embedded_tools)
+    embedded::archive().is_some()
 }
 
-#[cfg(embedded_tools)]
+/// The tools inside the executable: `packaging/append-tools.sh` puts a `.tar.zst` of the
+/// bundle after the program, then its length (8 bytes, little endian) and [`MAGIC`].
+/// Neither Windows nor Linux looks past the program itself, and one build serves both the
+/// single files and the packages with a `tools` folder.
 mod embedded {
-    use std::fs;
-    use std::path::PathBuf;
+    use std::fs::{self, File};
+    use std::io::{Read, Seek, SeekFrom};
+    use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
 
-    /// `tools.tar.zst`, see `build.rs`.
-    static ARCHIVE: &[u8] = include_bytes!(env!("OPEN_NEXYS_TOOLS_ARCHIVE"));
+    pub const MAGIC: &[u8; 16] = b"open-nexys-tools";
+    const FOOTER: u64 = 8 + MAGIC.len() as u64;
+
+    /// Where the archive is in the executable.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Archive {
+        exe: PathBuf,
+        start: u64,
+        len: u64,
+    }
+
+    pub fn archive() -> Option<&'static Archive> {
+        static ARCHIVE: OnceLock<Option<Archive>> = OnceLock::new();
+        ARCHIVE.get_or_init(|| find(&std::env::current_exe().ok()?)).as_ref()
+    }
+
+    pub fn find(exe: &Path) -> Option<Archive> {
+        let mut f = File::open(exe).ok()?;
+        let end = f.seek(SeekFrom::End(0)).ok()?.checked_sub(FOOTER)?;
+        f.seek(SeekFrom::Start(end)).ok()?;
+        let (mut len, mut magic) = ([0; 8], [0; 16]);
+        f.read_exact(&mut len).ok()?;
+        f.read_exact(&mut magic).ok()?;
+        let len = u64::from_le_bytes(len);
+        (magic == *MAGIC).then_some(())?;
+        Some(Archive { exe: exe.to_path_buf(), start: end.checked_sub(len)?, len })
+    }
+
+    impl Archive {
+        pub fn unpack(&self, to: &Path) -> std::io::Result<()> {
+            let mut f = File::open(&self.exe)?;
+            f.seek(SeekFrom::Start(self.start))?;
+            tar::Archive::new(zstd::Decoder::new(f.take(self.len))?).unpack(to)
+        }
+    }
+
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
 
     /// `<local data dir>/open-nexys/tools`.
@@ -75,7 +113,7 @@ mod embedded {
 
     /// One folder per build of the bundle, so an upgrade unpacks its own tools.
     fn target() -> Option<PathBuf> {
-        Some(base()?.join(format!("{}-{:x}", env!("CARGO_PKG_VERSION"), ARCHIVE.len())))
+        Some(base()?.join(format!("{}-{:x}", env!("CARGO_PKG_VERSION"), archive()?.len)))
     }
 
     const MARKER: &str = ".complete";
@@ -85,7 +123,7 @@ mod embedded {
     }
 
     pub fn dir() -> Option<PathBuf> {
-        DIR.get_or_init(|| match unpack() {
+        DIR.get_or_init(|| match unpack(archive()?) {
             Ok(dir) => Some(dir),
             Err(e) => {
                 eprintln!("open-nexys: could not unpack the bundled tools: {e}");
@@ -95,7 +133,7 @@ mod embedded {
         .clone()
     }
 
-    fn unpack() -> std::io::Result<PathBuf> {
+    fn unpack(archive: &Archive) -> std::io::Result<PathBuf> {
         let missing = || std::io::Error::other("no local data folder (LOCALAPPDATA / HOME unset)");
         let base = base().ok_or_else(missing)?;
         let dir = target().ok_or_else(missing)?;
@@ -104,7 +142,7 @@ mod embedded {
             let tmp = base.join(format!(".partial-{}", std::process::id()));
             let _ = fs::remove_dir_all(&tmp);
             fs::create_dir_all(&tmp)?;
-            tar::Archive::new(zstd::Decoder::new(ARCHIVE)?).unpack(&tmp)?;
+            archive.unpack(&tmp)?;
             fs::write(tmp.join(MARKER), b"")?;
             if fs::rename(&tmp, &dir).is_err() {
                 // Another instance got there first, or a broken leftover is in the way.
@@ -123,20 +161,6 @@ mod embedded {
             }
         }
         Ok(dir)
-    }
-}
-
-#[cfg(not(embedded_tools))]
-mod embedded {
-    // Only used when tools are embedded.
-    use tar as _;
-    use zstd as _;
-
-    pub fn pending() -> bool {
-        false
-    }
-    pub fn dir() -> Option<std::path::PathBuf> {
-        None
     }
 }
 
@@ -275,4 +299,38 @@ pub fn absolutize(base: &Path, path: &Path) -> PathBuf {
 /// Express `path` relative to `base` when it lives below it; otherwise return it unchanged.
 pub fn relativize(base: &Path, path: &Path) -> PathBuf {
     path.strip_prefix(base).map(Path::to_path_buf).unwrap_or_else(|_| path.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::embedded;
+
+    /// What `packaging/append-tools.sh` writes, read back.
+    #[test]
+    fn finds_and_unpacks_appended_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("program");
+        std::fs::write(&exe, vec![7u8; 5000]).unwrap();
+        assert_eq!(embedded::find(&exe), None, "a program without tools");
+
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut h = tar::Header::new_gnu();
+        h.set_size(5);
+        h.set_mode(0o755);
+        tar.append_data(&mut h, "bin/yosys", &b"hello"[..]).unwrap();
+        let archive = zstd::encode_all(&tar.into_inner().unwrap()[..], 1).unwrap();
+        let mut file = std::fs::read(&exe).unwrap();
+        file.extend_from_slice(&archive);
+        file.extend_from_slice(&(archive.len() as u64).to_le_bytes());
+        file.extend_from_slice(embedded::MAGIC);
+        std::fs::write(&exe, &file).unwrap();
+        embedded::find(&exe).unwrap().unpack(&dir.path().join("out")).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("out/bin/yosys")).unwrap(), b"hello");
+
+        // A length longer than the file is not ours.
+        let n = file.len();
+        file[n - 24..n - 16].copy_from_slice(&u64::MAX.to_le_bytes());
+        std::fs::write(&exe, &file).unwrap();
+        assert_eq!(embedded::find(&exe), None);
+    }
 }
