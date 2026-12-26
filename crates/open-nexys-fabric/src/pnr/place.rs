@@ -100,9 +100,39 @@ fn hpwl(net: &PlaceNet, pos: &[(i32, i32)]) -> i64 {
     ((xs.1 - xs.0) + (ys.1 - ys.0)) as i64
 }
 
+/// Site by position and slot, as a table over the device's grid.
+struct SiteGrid {
+    w: i32,
+    h: i32,
+    /// `usize::MAX`: no such site.
+    at: Vec<usize>,
+}
+
+/// Slots per grid position ([`Site::slot`]).
+const SLOTS: usize = 6;
+
+impl SiteGrid {
+    fn new(sites: &[Site]) -> Self {
+        let (w, h) = sites.iter().fold((0, 0), |a, s| (a.0.max(s.x + 1), a.1.max(s.y + 1)));
+        let mut at = vec![usize::MAX; w as usize * h as usize * SLOTS];
+        for (i, s) in sites.iter().enumerate() {
+            at[(s.x as usize * h as usize + s.y as usize) * SLOTS + s.slot as usize] = i;
+        }
+        SiteGrid { w, h, at }
+    }
+
+    fn get(&self, x: i32, y: i32, slot: u8) -> Option<usize> {
+        if x < 0 || x >= self.w || y < 0 || y >= self.h || slot as usize >= SLOTS {
+            return None;
+        }
+        let i = self.at[(x as usize * self.h as usize + y as usize) * SLOTS + slot as usize];
+        (i != usize::MAX).then_some(i)
+    }
+}
+
 struct State<'a> {
     prob: &'a Problem<'a>,
-    site_at: HashMap<(i32, i32, u8), usize>,
+    grid: SiteGrid,
     /// Unit occupying each site (members and reserved sites).
     occ: Vec<Option<usize>>,
     /// Per unit: anchor (x, y, base) and the sites it holds (members first, then reserve).
@@ -111,21 +141,24 @@ struct State<'a> {
 }
 
 impl State<'_> {
-    /// Sites for unit `u` anchored at (x, y, base), if they exist and suit the members.
-    fn sites_for(&self, u: usize, x: i32, y: i32, base: u8) -> Option<Vec<usize>> {
+    /// Put the sites for unit `u` anchored at (x, y, base) in `out`; false if some do not
+    /// exist or do not suit the members.
+    fn sites_for(&self, u: usize, x: i32, y: i32, base: u8, out: &mut Vec<usize>) -> bool {
         let unit = &self.prob.units[u];
-        let mut out = Vec::with_capacity(unit.members.len() + unit.reserve.len());
+        out.clear();
         for &(item, dy, off) in &unit.members {
-            let s = *self.site_at.get(&(x, y + dy, base + off))?;
-            if self.prob.needs_m[item] && !self.prob.sites[s].m {
-                return None;
+            match self.grid.get(x, y + dy, base + off) {
+                Some(s) if !self.prob.needs_m[item] || self.prob.sites[s].m => out.push(s),
+                _ => return false,
             }
-            out.push(s);
         }
         for &(dy, off) in &unit.reserve {
-            out.push(*self.site_at.get(&(x, y + dy, base + off))?);
+            match self.grid.get(x, y + dy, base + off) {
+                Some(s) => out.push(s),
+                None => return false,
+            }
         }
-        Some(out)
+        true
     }
 
     fn is_single(&self, u: usize) -> bool {
@@ -139,7 +172,7 @@ pub fn anneal(prob: &Problem, n_items: usize, seed: u64) -> Result<Vec<usize>, S
     let mut rng = Rng::new(seed);
     let mut st = State {
         prob,
-        site_at: prob.sites.iter().enumerate().map(|(i, s)| ((s.x, s.y, s.slot), i)).collect(),
+        grid: SiteGrid::new(&prob.sites),
         occ: vec![None; prob.sites.len()],
         anchor: vec![None; prob.units.len()],
         held: vec![Vec::new(); prob.units.len()],
@@ -178,20 +211,19 @@ pub fn anneal(prob: &Problem, n_items: usize, seed: u64) -> Result<Vec<usize>, S
     // Initial legal placement: big units first.
     let mut order: Vec<usize> = (0..prob.units.len()).collect();
     order.sort_by_key(|&u| std::cmp::Reverse(prob.units[u].members.len() + prob.units[u].reserve.len()));
+    let mut ss: Vec<usize> = Vec::new();
     for &u in &order {
         let mut done = false;
         'search: for &(x, y) in &cells {
             for &base in &prob.units[u].bases {
-                if let Some(ss) = st.sites_for(u, x, y, base) {
-                    if ss.iter().all(|&s| st.occ[s].is_none()) {
-                        for &s in &ss {
-                            st.occ[s] = Some(u);
-                        }
-                        st.anchor[u] = Some((x, y, base));
-                        st.held[u] = ss;
-                        done = true;
-                        break 'search;
+                if st.sites_for(u, x, y, base, &mut ss) && ss.iter().all(|&s| st.occ[s].is_none()) {
+                    for &s in &ss {
+                        st.occ[s] = Some(u);
                     }
+                    st.anchor[u] = Some((x, y, base));
+                    st.held[u] = ss.clone();
+                    done = true;
+                    break 'search;
                 }
             }
         }
@@ -234,6 +266,14 @@ pub fn anneal(prob: &Problem, n_items: usize, seed: u64) -> Result<Vec<usize>, S
     let mut temp = 10.0f64;
     let moves_per_temp = (n_units * 20).max(200);
 
+    // Reused by every move: millions of moves, most of them rejected.
+    let mut target: Vec<usize> = Vec::new();
+    let mut old: Vec<usize> = Vec::new();
+    let mut swaps: Vec<(usize, usize)> = Vec::new(); // (unit, new site)
+    let mut saved: Vec<(usize, (i32, i32))> = Vec::new(); // (item, old position)
+    let mut touched: Vec<usize> = Vec::new();
+    let mut after_costs: Vec<i64> = Vec::new();
+
     for _round in 0..250 {
         let mut accepted = 0usize;
         for _ in 0..moves_per_temp {
@@ -247,10 +287,12 @@ pub fn anneal(prob: &Problem, n_items: usize, seed: u64) -> Result<Vec<usize>, S
             if (tx, ty, tb) == st.anchor[u].unwrap() {
                 continue;
             }
-            let Some(target) = st.sites_for(u, tx, ty, tb) else { continue };
-            let old = st.held[u].clone();
+            if !st.sites_for(u, tx, ty, tb, &mut target) {
+                continue;
+            }
+            old.clone_from(&st.held[u]);
             // Occupants of the target sites move into the corresponding old sites.
-            let mut swaps: Vec<(usize, usize)> = Vec::new(); // (unit, new site)
+            swaps.clear();
             let mut ok = true;
             for (k, &t) in target.iter().enumerate() {
                 match st.occ[t] {
@@ -275,21 +317,25 @@ pub fn anneal(prob: &Problem, n_items: usize, seed: u64) -> Result<Vec<usize>, S
             if !ok {
                 continue;
             }
-            let mut moved_items: Vec<usize> = prob.units[u].members.iter().map(|m| m.0).collect();
-            moved_items.extend(swaps.iter().map(|&(v, _)| prob.units[v].members[0].0));
-            let mut touched: Vec<usize> =
-                moved_items.iter().flat_map(|&i| nets_of_item[i].iter().copied()).collect();
+            let moved = prob.units[u].members.iter().map(|m| m.0);
+            let moved = moved.chain(swaps.iter().map(|&(v, _)| prob.units[v].members[0].0));
+            saved.clear();
+            saved.extend(moved.map(|i| (i, pos[i])));
+            touched.clear();
+            for &(i, _) in &saved {
+                touched.extend_from_slice(&nets_of_item[i]);
+            }
             touched.sort_unstable();
             touched.dedup();
             let before: i64 = touched.iter().map(|&ni| net_cost[ni]).sum();
-            let saved: Vec<(usize, (i32, i32))> = moved_items.iter().map(|&i| (i, pos[i])).collect();
             for (k, &(item, _, _)) in prob.units[u].members.iter().enumerate() {
                 pos[item] = (prob.sites[target[k]].x, prob.sites[target[k]].y);
             }
             for &(v, o) in &swaps {
                 pos[prob.units[v].members[0].0] = (prob.sites[o].x, prob.sites[o].y);
             }
-            let after_costs: Vec<i64> = touched.iter().map(|&ni| hpwl(&prob.nets[ni], &pos)).collect();
+            after_costs.clear();
+            after_costs.extend(touched.iter().map(|&ni| hpwl(&prob.nets[ni], &pos)));
             let after: i64 = after_costs.iter().sum();
             let delta = (after - before) as f64;
             if delta <= 0.0 || rng.unit() < (-delta / temp).exp() {
@@ -302,23 +348,23 @@ pub fn anneal(prob: &Problem, n_items: usize, seed: u64) -> Result<Vec<usize>, S
                     st.occ[o] = Some(v);
                     let (_, _, _) = st.anchor[v].unwrap();
                     st.anchor[v] = Some((prob.sites[o].x, prob.sites[o].y, prob.sites[o].slot));
-                    st.held[v] = vec![o];
+                    st.held[v][0] = o;
                     site_of[prob.units[v].members[0].0] = o;
                 }
                 for &t in &target {
                     st.occ[t] = Some(u);
                 }
                 st.anchor[u] = Some((tx, ty, tb));
-                st.held[u] = target;
+                st.held[u].clone_from(&target);
                 for (k, &(item, _, _)) in prob.units[u].members.iter().enumerate() {
                     site_of[item] = st.held[u][k];
                 }
-                for (&ni, c) in touched.iter().zip(after_costs) {
-                    net_cost[ni] = c;
+                for (&ni, c) in touched.iter().zip(&after_costs) {
+                    net_cost[ni] = *c;
                 }
                 accepted += 1;
             } else {
-                for (i, p) in saved {
+                for &(i, p) in &saved {
                     pos[i] = p;
                 }
             }
