@@ -377,7 +377,7 @@ fn tie_input(
         need_inv = false;
     }
     // Optional inverter in the interconnect (CLK/SR/CE-style inputs).
-    if let [e] = graph.fanin[cur as usize].as_slice() {
+    if let [e] = &graph.fanin[cur as usize] {
         if graph.edges[*e as usize].proginv {
             for (p, v) in graph.config(*e) {
                 cfg.set_bit(p, v ^ need_inv);
@@ -803,7 +803,7 @@ pub fn run(
     for (bel, pin, _) in &ties {
         if let Some(n) = input_wire(&edev, *bel, pin).ok().and_then(|w| graph.lookup(&edev, w)) {
             blocked.insert(n);
-            if let [e] = graph.fanin[n as usize].as_slice() {
+            if let [e] = &graph.fanin[n as usize] {
                 if graph.edges[*e as usize].proginv {
                     blocked.insert(graph.edges[*e as usize].from);
                 }
