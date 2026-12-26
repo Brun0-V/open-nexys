@@ -662,10 +662,9 @@ impl Emulator {
         let board = Board::nexys2(device);
         let clock = pins.iter().find(|(_, _, pin)| pin == "B8").map(|(port, _, _)| port.clone());
         let lower = |s: &str| s.to_ascii_lowercase();
-        // A first look (interpreted): the ports' names, the clock's as spelled there.
-        let probe =
-            Sim::new(json, top, &open_nexys_wordsim::Options { interpret: true, ..Default::default() })?;
-        let p = probe.program();
+        // A first look: the ports' names, the clock's as spelled there.
+        let netlist = open_nexys_wordsim::Netlist::parse(json, top)?;
+        let p = netlist.program()?;
         let clock = clock.and_then(|c| p.inputs.iter().find(|q| lower(&q.name) == c)).map(|q| q.name.clone());
         let bit_on = |ports: &[open_nexys_wordsim::program::Port], pin: &str| -> Vec<(usize, u8)> {
             pins.iter()
@@ -728,7 +727,7 @@ impl Emulator {
             }
         }
         let opts = open_nexys_wordsim::Options { clock, watch, ..Default::default() };
-        let sim = Sim::new(json, top, &opts)?;
+        let sim = Sim::from_netlist(&netlist, &opts)?;
         let driven = bits((0..OUTPUTS).filter(|&i| outputs[i].is_some()));
         let reads = bits((0..INPUTS).filter(|&i| !inputs[i].is_empty()));
         let map = Box::new(PortMap { inputs, outputs, terms, gather: vec![] });
