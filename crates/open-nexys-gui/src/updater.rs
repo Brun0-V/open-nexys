@@ -102,7 +102,7 @@ impl Updater {
                 match &self.state {
                     State::Idle => {}
                     State::Checking { .. } => {
-                        ui.add(egui::Spinner::new());
+                        crate::busy_dots(ui);
                         ui.label("Checking for updates…");
                     }
                     State::UpToDate => {
