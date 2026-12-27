@@ -20,6 +20,15 @@ pub type Solution = Vec<Vec<u32>>;
 
 const BASE: f64 = 1.0;
 
+/// Per-node flags of the search. A search looks at millions of switches: a byte per node is
+/// much cheaper there than hash sets.
+/// Another net's pin or source: a route may end here, not pass through.
+const RESERVED: u8 = 1;
+/// In the current net's tree.
+const TREE: u8 = 2;
+/// Reached at a lower cost than when last expanded (or not expanded yet).
+const OPEN: u8 = 4;
+
 pub fn route(g: &RoutingGraph, nets: &[NetReq], log: &mut dyn FnMut(String)) -> Result<Solution, String> {
     route_avoiding(g, nets, &HashSet::new(), log)
 }
@@ -35,9 +44,10 @@ pub fn route_avoiding(
     let pos: Vec<(i32, i32)> =
         g.wires.iter().map(|w| (w.cell.col.to_idx() as i32, w.cell.row.to_idx() as i32)).collect();
     // Bel input pins are leaves: no net may pass *through* another net's pin.
-    let mut pins: HashSet<NodeId> = nets.iter().flat_map(|r| r.sinks.iter().copied()).collect();
-    pins.extend(blocked.iter().copied());
-    let sources: HashSet<NodeId> = nets.iter().flat_map(|r| r.sources.iter().copied()).collect();
+    let mut flags = vec![0u8; n];
+    for &v in nets.iter().flat_map(|r| r.sinks.iter().chain(&r.sources)).chain(blocked) {
+        flags[v as usize] = RESERVED;
+    }
 
     let mut occ = vec![0u16; n];
     let mut hist = vec![0f32; n];
@@ -49,6 +59,7 @@ pub fn route_avoiding(
     let mut cost = vec![f64::INFINITY; n];
     let mut prev = vec![u32::MAX; n];
     let mut touched: Vec<NodeId> = Vec::new();
+    let mut heap: BinaryHeap<(Reverse<u64>, NodeId)> = BinaryHeap::new();
 
     let mut order: Vec<usize> = (0..nets.len()).collect();
     order.sort_by_key(|&i| Reverse(nets[i].sinks.len()));
@@ -64,7 +75,14 @@ pub fn route_avoiding(
             for &v in &trees[ni] {
                 occ[v as usize] -= 1;
             }
-            let mut tree: HashSet<NodeId> = net.sources.iter().copied().collect();
+            let mut tree = std::mem::take(&mut trees[ni]);
+            tree.clear();
+            for &s in &net.sources {
+                if flags[s as usize] & TREE == 0 {
+                    flags[s as usize] |= TREE;
+                    tree.push(s);
+                }
+            }
             let mut edges: Vec<u32> = Vec::new();
 
             let mut sinks = net.sinks.clone();
@@ -74,7 +92,7 @@ pub fn route_avoiding(
                 (p.0 - c0.0).abs() + (p.1 - c0.1).abs()
             });
             for &sink in &sinks {
-                if tree.contains(&sink) {
+                if flags[sink as usize] & TREE != 0 {
                     continue;
                 }
                 let target = pos[sink as usize];
@@ -85,11 +103,13 @@ pub fn route_avoiding(
                 for &v in &touched {
                     cost[v as usize] = f64::INFINITY;
                     prev[v as usize] = u32::MAX;
+                    flags[v as usize] &= !OPEN;
                 }
                 touched.clear();
-                let mut heap: BinaryHeap<(Reverse<u64>, NodeId)> = BinaryHeap::new();
+                heap.clear();
                 for &t in &tree {
                     cost[t as usize] = 0.0;
+                    flags[t as usize] |= OPEN;
                     touched.push(t);
                     heap.push((Reverse((h(t) * 1000.0) as u64), t));
                 }
@@ -99,11 +119,17 @@ pub fn route_avoiding(
                         found = true;
                         break;
                     }
+                    // A node is pushed again each time a cheaper way to it is found; once
+                    // expanded at its lowest cost, the older entries have nothing to add.
+                    if flags[v as usize] & OPEN == 0 {
+                        continue;
+                    }
+                    flags[v as usize] &= !OPEN;
                     let cv = cost[v as usize];
                     for &e in &g.fanout[v as usize] {
                         let w = g.edges[e as usize].to;
                         let wu = w as usize;
-                        if w != sink && (pins.contains(&w) || sources.contains(&w)) {
+                        if w != sink && flags[wu] & RESERVED != 0 {
                             continue;
                         }
                         let over = (occ[wu] as f64 + 1.0 - 1.0).max(0.0);
@@ -114,6 +140,7 @@ pub fn route_avoiding(
                             }
                             cost[wu] = c;
                             prev[wu] = e;
+                            flags[wu] |= OPEN;
                             heap.push((Reverse(((c + h(w)) * 1000.0) as u64), w));
                         }
                     }
@@ -122,15 +149,16 @@ pub fn route_avoiding(
                     return Err(format!("net `{}`: no path to a sink (unroutable)", net.name));
                 }
                 let mut v = sink;
-                while !tree.contains(&v) {
+                while flags[v as usize] & TREE == 0 {
                     let e = prev[v as usize];
                     edges.push(e);
-                    tree.insert(v);
+                    flags[v as usize] |= TREE;
+                    tree.push(v);
                     v = g.edges[e as usize].from;
                 }
             }
-            let tree: Vec<NodeId> = tree.into_iter().collect();
             for &v in &tree {
+                flags[v as usize] &= !TREE;
                 occ[v as usize] += 1;
             }
             trees[ni] = tree;
