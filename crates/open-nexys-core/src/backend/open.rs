@@ -297,8 +297,7 @@ impl OpenBackend {
         let path = work.join(out);
         let json = fs::read_to_string(&path)
             .map_err(|e| BuildError::io(format!("reading {}", path.display()), e))?;
-        let fixed = restore_vhdl_ranges(json.clone(), project, top);
-        if fixed != json {
+        if let Some(fixed) = restore_vhdl_ranges(&json, project, top) {
             fs::write(&path, fixed).map_err(|e| BuildError::io(format!("writing {}", path.display()), e))?;
         }
         Ok(path)
@@ -439,11 +438,9 @@ struct DesignInput {
 /// of Yosys as bits 1..0, `v(0 to 7)` as 7..0. Put the ranges the top entity declares back
 /// in the netlist (`offset`, `upto` of its ports and their nets), so that the UCF's `v<2>`
 /// finds its bit. A Verilog top, or one the scan cannot read, is left as it is.
-fn restore_vhdl_ranges(json: String, project: &crate::project::Project, top: &str) -> String {
+fn restore_vhdl_ranges(json: &str, project: &crate::project::Project, top: &str) -> Option<String> {
     let vhdl: Vec<&PathBuf> = project.sources.iter().filter(|p| is_vhdl(p)).collect();
-    let Some(entity) = crate::vhdl::scan_files(&vhdl).ok().and_then(|s| s.entity(top).cloned()) else {
-        return json;
-    };
+    let entity = crate::vhdl::scan_files(&vhdl).ok().and_then(|s| s.entity(top).cloned())?;
     let ranges: Vec<(String, i64, bool, usize)> = entity
         .ports
         .iter()
@@ -455,13 +452,12 @@ fn restore_vhdl_ranges(json: String, project: &crate::project::Project, top: &st
         })
         .collect();
     if ranges.is_empty() {
-        return json;
+        return None;
     }
-    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(&json) else { return json };
-    let Some(modules) = root.get_mut("modules").and_then(|m| m.as_object_mut()) else { return json };
-    let Some(module) = modules.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(top)).map(|(_, m)| m) else {
-        return json;
-    };
+    let mut root = serde_json::from_str::<serde_json::Value>(json).ok()?;
+    let modules = root.get_mut("modules")?.as_object_mut()?;
+    let (_, module) = modules.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(top))?;
+    let mut changed = false;
     for section in ["ports", "netnames"] {
         let Some(items) = module.get_mut(section).and_then(|s| s.as_object_mut()) else { continue };
         for (name, item) in items.iter_mut() {
@@ -473,13 +469,14 @@ fn restore_vhdl_ranges(json: String, project: &crate::project::Project, top: &st
             if bits != w || obj.contains_key("offset") || obj.contains_key("upto") {
                 continue;
             }
+            changed = true;
             obj.insert("offset".into(), lo.into());
             if upto {
                 obj.insert("upto".into(), 1.into());
             }
         }
     }
-    serde_json::to_string(&root).unwrap_or(json)
+    changed.then(|| serde_json::to_string(&root).ok()).flatten()
 }
 
 fn map_paths(copies: &[(String, String)], mut line: String) -> String {
@@ -625,7 +622,7 @@ impl Backend for OpenBackend {
         events(BuildEvent::StageStarted { name: stage, index: 1, total: STAGES });
         let json = fs::read_to_string(work.join(format!("{top}.json")))
             .map_err(|e| BuildError::io("reading the synthesized netlist", e))?;
-        let json = restore_vhdl_ranges(json, project, top);
+        let json = restore_vhdl_ranges(&json, project, top).unwrap_or(json);
         let ucf = read_ucf(&ucf_path)?;
         let fabric = open_nexys_fabric::Fabric::load()
             .map_err(|e| BuildError::NotImplemented(format!("device database: {e}")))?;
@@ -725,7 +722,7 @@ mod tests {
             "w": {"bits": [8, 9, 10, 11, 12, 13, 14, 15]}},
             "netnames": {"v": {"bits": [6, 7]}}}}}"#;
         let out: serde_json::Value =
-            serde_json::from_str(&restore_vhdl_ranges(json.into(), &project, "t")).unwrap();
+            serde_json::from_str(&restore_vhdl_ranges(json, &project, "t").unwrap()).unwrap();
         let m = &out["modules"]["t"];
         assert_eq!(m["ports"]["v"]["offset"], 1);
         assert_eq!(m["netnames"]["v"]["offset"], 1);

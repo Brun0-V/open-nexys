@@ -42,6 +42,25 @@ impl std::fmt::Debug for Sim {
     }
 }
 
+/// Yosys's JSON netlist (after [`yosys_commands`]), parsed: a look at the ports, then a
+/// [`Sim`], without reading megabytes of JSON twice.
+pub struct Netlist {
+    json: serde_json::Value,
+    top: String,
+}
+
+impl Netlist {
+    pub fn parse(json: &str, top: &str) -> Result<Netlist, String> {
+        let json = serde_json::from_str(json).map_err(|e| format!("reading the netlist: {e}"))?;
+        Ok(Netlist { json, top: top.to_string() })
+    }
+
+    /// The program before profiling, for its ports and clock. To run it, make a [`Sim`].
+    pub fn program(&self) -> Result<Program, String> {
+        Ok(compile::compile(&self.json, &self.top, &Options::default())?.program)
+    }
+}
+
 /// Cycles run to see how often each key changes.
 const PROFILE: u64 = 20_000;
 /// Keys that get a bit of their own (when there are more than 64); the others share the rest.
@@ -53,9 +72,12 @@ const HOT: f64 = 0.4;
 impl Sim {
     /// Compile Yosys's JSON netlist (after [`yosys_commands`]).
     pub fn new(json: &str, top: &str, opts: &Options) -> Result<Sim, String> {
-        let json: serde_json::Value =
-            serde_json::from_str(json).map_err(|e| format!("reading the netlist: {e}"))?;
-        let mut c = compile::compile(&json, top, opts)?;
+        Sim::from_netlist(&Netlist::parse(json, top)?, opts)
+    }
+
+    /// [`Sim::new`] of a netlist already parsed.
+    pub fn from_netlist(netlist: &Netlist, opts: &Options) -> Result<Sim, String> {
+        let mut c = compile::compile(&netlist.json, &netlist.top, opts)?;
         let n = c.keys.len();
         let mut bits: Vec<u64> = (0..n).map(|i| 1u64 << (i % 64)).collect();
         c.assign(&bits, 0);
