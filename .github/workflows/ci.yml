@@ -110,8 +110,8 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          rm -rf target/tmp target/*/incremental target/*/examples target/*/build/open-nexys*
-          find target -maxdepth 2 -type f -name '*open*nexys*' -delete
+          rm -rf target/tmp target/*/incremental target/*/examples
+          find target -mindepth 1 -path 'target/*open*nexys*' -prune -exec rm -rf {} +
           du -sh target
       - name: Save the compiled dependencies
         if: steps.prune.outcome == 'success'
