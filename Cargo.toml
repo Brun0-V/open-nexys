@@ -26,9 +26,16 @@ prjcombine-interconnect = { git = "https://codeberg.org/prjunnamed/prjcombine", 
 prjcombine-types = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }
 prjcombine-entity = { git = "https://codeberg.org/prjunnamed/prjcombine", rev = "f8bbebba7ece1bcfe58668b4c38f509ed012aa7d" }
 
+# Backtraces keep file and line; variables are left out. Full debug info made each test
+# binary ~230 MB and the GUI 600 MB, filled the disk twice and is most of what linking reads.
+# To inspect variables: `CARGO_PROFILE_DEV_DEBUG=full cargo build -p <crate>`.
+[profile.dev]
+debug = "line-tables-only"
+
 # The routing graph has millions of edges; keep debug builds and tests usable.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.dev.package.open-nexys-fabric]
 opt-level = 2
