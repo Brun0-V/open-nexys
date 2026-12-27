@@ -40,7 +40,20 @@ debug = false
 [profile.dev.package.open-nexys-fabric]
 opt-level = 2
 
+# Its tests and the emulator's interpret millions of cycles.
+[profile.dev.package.open-nexys-wordsim]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Release speed without release link times, for the measure-edit-measure loop:
+# `cargo test --profile fast -p open-nexys-wordsim`. Ship and quote numbers from `release`.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
