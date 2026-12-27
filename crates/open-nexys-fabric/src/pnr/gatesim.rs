@@ -349,7 +349,7 @@ impl Builder<'_> {
             let e = match on.as_slice() {
                 [e] => *e,
                 [] => {
-                    if let [e] = fanin.as_slice() {
+                    if let [e] = fanin {
                         if self.g.edges[*e as usize].proginv {
                             if !self.g.config_matches(bs, *e) {
                                 inv = !inv;
