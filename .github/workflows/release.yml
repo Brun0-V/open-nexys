@@ -52,7 +52,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # A cache saved by a tag's run is invisible to every other tag, and ~1.5 GB per release
+      # pushes CI's caches out of the 10 GB limit. Tags only read what a manual run of this
+      # workflow on main saved (worth it after a dependency update, before a release).
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@v4
         with:
           name: tools
@@ -93,7 +98,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # A cache saved by a tag's run is invisible to every other tag, and ~1.5 GB per release
+      # pushes CI's caches out of the 10 GB limit. Tags only read what a manual run of this
+      # workflow on main saved (worth it after a dependency update, before a release).
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@v4
         with:
           name: tools
