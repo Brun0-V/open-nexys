@@ -622,8 +622,14 @@ impl App {
                 ctx.request_repaint();
             });
             // Reading the waveform can take a moment for a long run; do it here, not in the UI.
+            // Not one that would fill the memory: "Show waveform" still opens it.
             let wave = match &result {
-                Ok(o) if o.wave.is_file() => Some(open_nexys_core::wave::Wave::open(&o.wave).map(Box::new)),
+                Ok(o) if o.wave.is_file() => Some(match open_nexys_core::wave::too_big(&o.wave) {
+                    Some(why) => Err(format!(
+                        "{why}. Simulate a shorter time (next to Simulate), or press Show waveform to open it anyway"
+                    )),
+                    None => open_nexys_core::wave::Wave::open(&o.wave).map(Box::new),
+                }),
                 _ => None,
             };
             let _ = tx.send(Msg::SimDone(result, wave));
@@ -901,7 +907,14 @@ impl App {
                                     Some(wave::WaveView::new(*w, &o.wave, o.reports.clone(), o.stop_time))
                             }
                         },
-                        Some(Err(e)) => self.notice = Some(format!("✖ Could not read the waveform: {e}")),
+                        Some(Err(e)) => {
+                            self.notice = Some(format!("✖ Waveform not opened: {e}"));
+                            // A view of this path from an earlier run is not the new waveform:
+                            // "Show waveform" must read the file again, not reopen the old one.
+                            if self.wave_view.as_ref().is_some_and(|v| v.path() == o.wave.as_path()) {
+                                self.wave_view = None;
+                            }
+                        }
                         None => {}
                     }
                     Outcome::Simulated(o, secs)

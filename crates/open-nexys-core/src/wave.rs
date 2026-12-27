@@ -115,8 +115,9 @@ pub struct Segment {
 
 pub struct Wave {
     inner: simple::Waveform,
-    /// Time of each time-table entry, in fs.
-    times: Vec<u64>,
+    /// Time of each time-table entry, in fs, when the file counts in another unit. (GHDL's
+    /// is fs already: no second copy of a table with an entry for every clock edge.)
+    scaled: Option<Vec<u64>>,
     pub scopes: Vec<Scope>,
     /// Top-level scopes.
     pub roots: Vec<usize>,
@@ -145,6 +146,50 @@ fn scope_kind(t: ScopeType) -> ScopeKind {
     }
 }
 
+/// Whether opening `path` would take more memory than this computer has free (`Some`: why,
+/// for the user). A `.ghw` or `.vcd` is read whole; swapping one in can freeze the computer.
+pub fn too_big(path: &Path) -> Option<String> {
+    // An .fst's signals stay in the file until they are shown.
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fst")) {
+        return None;
+    }
+    does_not_fit(std::fs::metadata(path).ok()?.len(), free_memory()?)
+}
+
+/// Reading a 990 MB `.ghw` was past 1.7 GB and still growing: count on twice the file.
+fn does_not_fit(file: u64, free: u64) -> Option<String> {
+    let need = file.saturating_mul(2);
+    let mb = |b: u64| b.div_ceil(1_000_000);
+    (need > free).then(|| {
+        format!(
+            "the waveform is {} MB and opening it takes about {} MB of memory; {} MB is free",
+            mb(file),
+            mb(need),
+            free / 1_000_000
+        )
+    })
+}
+
+/// Memory programs can still take without swapping, in bytes; `None` where unknown.
+fn free_memory() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let line = info.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
+        Some(line.trim().trim_end_matches("kB").trim().parse::<u64>().ok()? * 1024)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        // SAFETY: a plain structure of integers; the call fills it, given its size.
+        let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullAvailPhys)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    None
+}
+
 impl Wave {
     /// Read a `.ghw`, `.vcd` or `.fst` file (its signal tree and time table).
     pub fn open(path: &Path) -> Result<Wave, String> {
@@ -154,8 +199,8 @@ impl Wave {
             .timescale()
             .and_then(|t| t.unit.to_exponent().map(|e| t.factor as f64 * 10f64.powi(e as i32 + 15)))
             .unwrap_or(1.0);
-        let times: Vec<u64> =
-            inner.time_table().iter().map(|&t| (t as f64 * fs_per_tick).round() as u64).collect();
+        let scaled: Option<Vec<u64>> = (fs_per_tick != 1.0)
+            .then(|| inner.time_table().iter().map(|&t| (t as f64 * fs_per_tick).round() as u64).collect());
 
         let mut scopes = Vec::new();
         let mut signals = Vec::new();
@@ -220,8 +265,14 @@ impl Wave {
         for s in h.scopes() {
             roots.push(walk(h, s, &mut scopes, &mut signals));
         }
-        let end = times.last().copied().unwrap_or(0);
-        Ok(Wave { inner, times, scopes, roots, signals, end })
+        let mut wave = Wave { inner, scaled, scopes, roots, signals, end: 0 };
+        wave.end = wave.times().last().copied().unwrap_or(0);
+        Ok(wave)
+    }
+
+    /// Time of each time-table entry, in fs.
+    fn times(&self) -> &[u64] {
+        self.scaled.as_deref().unwrap_or_else(|| self.inner.time_table())
     }
 
     /// The signals to show first: those of the top design scope (the testbench).
@@ -256,12 +307,12 @@ impl Wave {
     /// Positions in a signal's change list hold time-table indices; several in a row may share
     /// one (delta cycles), the last being the value that holds.
     fn time_at(&self, s: &wellen::Signal, pos: usize) -> u64 {
-        self.times[s.time_indices()[pos] as usize]
+        self.times()[s.time_indices()[pos] as usize]
     }
 
     /// The last change at or before `t`.
     fn pos_at(&self, s: &wellen::Signal, t: u64) -> Option<usize> {
-        s.time_indices().partition_point(|&i| self.times[i as usize] <= t).checked_sub(1)
+        s.time_indices().partition_point(|&i| self.times()[i as usize] <= t).checked_sub(1)
     }
 
     fn shown(&self, sig: usize, s: &wellen::Signal, pos: usize, radix: Radix) -> Shown {
@@ -278,14 +329,14 @@ impl Wave {
     /// The first change after `t`.
     pub fn next_change(&self, sig: usize, t: u64) -> Option<u64> {
         let s = self.data(sig)?;
-        let pos = s.time_indices().partition_point(|&i| self.times[i as usize] <= t);
+        let pos = s.time_indices().partition_point(|&i| self.times()[i as usize] <= t);
         (pos < s.time_indices().len()).then(|| self.time_at(s, pos))
     }
 
     /// The last change before `t`.
     pub fn prev_change(&self, sig: usize, t: u64) -> Option<u64> {
         let s = self.data(sig)?;
-        let pos = s.time_indices().partition_point(|&i| self.times[i as usize] < t).checked_sub(1)?;
+        let pos = s.time_indices().partition_point(|&i| self.times()[i as usize] < t).checked_sub(1)?;
         Some(self.time_at(s, pos))
     }
 
@@ -545,6 +596,20 @@ mod tests {
         let segs = w.segments(bus, 0, 1_000_000_000, 50_000_000, Radix::Hex);
         assert_eq!(segs.len(), 2);
         assert_eq!((segs[1].start, segs[1].end), (500_000_000, 1_000_000_000));
+    }
+
+    #[test]
+    fn a_wave_larger_than_memory_is_refused() {
+        assert_eq!(does_not_fit(100_000_000, 2_000_000_000), None);
+        let why = does_not_fit(990_000_000, 1_500_000_000).unwrap();
+        assert!(why.contains("990 MB") && why.contains("1980 MB") && why.contains("1500 MB"), "{why}");
+        if cfg!(any(target_os = "linux", windows)) {
+            assert!(free_memory().unwrap() > 1_000_000);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("a.vcd");
+        std::fs::write(&small, "x").unwrap();
+        assert_eq!(too_big(&small), None);
     }
 
     #[test]
