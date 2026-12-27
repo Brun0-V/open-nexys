@@ -395,7 +395,7 @@ impl WaveView {
 
     /// Zoom by `factor` (below 1 zooms in) around time `at`, else the cursor or the centre.
     fn zoom_by(&mut self, factor: f64, at: Option<(f64, f64)>) {
-        let (t, frac) = at.unwrap_or_else(|| match self.cursor {
+        let (t, frac) = at.unwrap_or(match self.cursor {
             Some(c) if (c as f64) >= self.t0 && (c as f64) <= self.t0 + self.span => {
                 (c as f64, (c as f64 - self.t0) / self.span)
             }
