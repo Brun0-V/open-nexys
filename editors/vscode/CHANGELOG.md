@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.4: less compute
+
+Released together with `open-nexys` 0.8.4. The extension itself is unchanged.
+
+- Open-flow builds are much faster: the routing graph is built 4.7× faster and the router
+  runs 1.9× faster, cutting a small build from 54 s to 15 s.
+- The board emulator starts faster and runs a frame at a time when it is ahead of real
+  time; the window repaints only when needed instead of continuously.
+- Before opening a waveform, the window checks that twice its size fits in free memory, so
+  a very large simulation cannot freeze the computer.
+- Releases build once and append the bundled tools. Debug builds keep line tables only,
+  making them much smaller.
+
 ## 0.8.3: I/O planner
 
 Released together with `open-nexys` 0.8.3. The extension itself is unchanged.
