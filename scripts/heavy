@@ -10,6 +10,14 @@ set -euo pipefail
 [ $# -gt 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 
 min="${HEAVY_MIN_FREE_GB:-5}"
+lock="${XDG_RUNTIME_DIR:-/tmp}/open-nexys-heavy-$(id -u).lock"
+exec 9> "$lock"
+if ! flock -n 9; then
+  echo "heavy: waiting for another heavy command to finish" >&2
+  flock 9
+fi
+
+# Check now, after waiting: the command ahead may have used the disk while we waited.
 free=$(($(df -Pk . | awk 'NR == 2 { print $4 }') / 1024 / 1024))
 if [ "$free" -lt "$min" ]; then
   echo "heavy: $free GB free on this disk, less than $min GB. The biggest target folders:" >&2
@@ -17,13 +25,6 @@ if [ "$free" -lt "$min" ]; then
     while read -r w; do [ ! -d "$w/target" ] || du -sh "$w/target"; done >&2 || true
   echo "heavy: free some (cargo clean, or delete target/debug/incremental) and try again" >&2
   exit 1
-fi
-
-lock="${XDG_RUNTIME_DIR:-/tmp}/open-nexys-heavy-$(id -u).lock"
-exec 9> "$lock"
-if ! flock -n 9; then
-  echo "heavy: waiting for another heavy command to finish" >&2
-  flock 9
 fi
 # The command does not inherit the lock: a daemon it leaves behind must not keep it.
 nice -n 10 "$@" 9>&-

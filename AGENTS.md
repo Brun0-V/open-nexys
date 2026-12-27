@@ -5,8 +5,8 @@ this is about running it on a small computer (the project is developed on 2 core
 memory, often with several sessions at once).
 
 - **One heavy command at a time.** Prefix builds, test runs and large simulations with
-  `scripts/heavy` (Linux). It queues them across checkouts and sessions, and stops before the
-  disk fills up.
+  `scripts/heavy` (Linux). It queues them across checkouts and sessions, then refuses to start
+  when the disk is nearly full.
 - **Build the crate you changed.** `cargo test -p open-nexys-fabric`, not `--workspace`. Leave
   the full `--workspace` clippy and test run to CI, or run it once before pushing.
 - **Do not run the whole suite in `--release`.** Release builds link slowly by design; use them
