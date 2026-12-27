@@ -14,7 +14,7 @@ env:
 
 jobs:
   # Yosys, GHDL and openFPGALoader, trimmed from pinned upstream releases, so one download is
-  # enough: a `tools` folder in the AppImage and the archives, embedded (tools-*.tar.zst) in
+  # enough: a `tools` folder in the AppImage and the archives, appended (tools-*.tar.zst) to
   # the single .exe and the bare CLIs, which unpack it on first use.
   tools:
     runs-on: ubuntu-latest
@@ -76,14 +76,13 @@ jobs:
           cp target/release/open-nexys README.md LICENSE dist/open-nexys-cli/
           cp -a target/tools dist/open-nexys-cli/tools
           tar -C dist -czf "dist/open-nexys-cli-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" open-nexys-cli
-      - name: Bare CLI with the tools embedded
+      # The same program, no second build. It is also what the VS Code extension downloads.
+      - name: Bare CLI with the tools inside
         run: |
-          OPEN_NEXYS_EMBED_TOOLS="$PWD/tools-linux.tar.zst" cargo build --release --locked -p open-nexys
-          mkdir -p "$RUNNER_TEMP/bare" && cp target/release/open-nexys "$RUNNER_TEMP/bare/"
+          packaging/append-tools.sh target/release/open-nexys tools-linux.tar.zst dist/open-nexys-linux-x86_64
+          mkdir -p "$RUNNER_TEMP/bare" && cp dist/open-nexys-linux-x86_64 "$RUNNER_TEMP/bare/"
           env -i HOME="$HOME" XDG_DATA_HOME="$RUNNER_TEMP/data" PATH=/usr/bin:/bin \
-            "$RUNNER_TEMP/bare/open-nexys" build examples/blinky
-          # What the VS Code extension downloads.
-          cp target/release/open-nexys dist/open-nexys-linux-x86_64
+            "$RUNNER_TEMP/bare/open-nexys-linux-x86_64" build examples/blinky
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -127,21 +126,22 @@ jobs:
           Copy-Item -Recurse target/release/tools "dist/$name/tools"
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
           Remove-Item -Recurse -Force target/release/tools
-      - name: Single .exe and bare CLI with the tools embedded
+      # The same programs, no second build. The CLI is also what the VS Code extension downloads.
+      - name: Single .exe and bare CLI with the tools inside
+        shell: bash
+        run: |
+          tools=tools-windows.tar.zst
+          packaging/append-tools.sh target/release/open-nexys-gui.exe $tools "dist/OpenNexys-$GITHUB_REF_NAME.exe"
+          packaging/append-tools.sh target/release/open-nexys.exe $tools dist/open-nexys-windows-x86_64.exe
+      - name: Build the example with the bare CLI only
         shell: pwsh
         run: |
-          $env:OPEN_NEXYS_EMBED_TOOLS = "$PWD\tools-windows.tar.zst"
-          cargo build --release --locked -p open-nexys -p open-nexys-gui
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\bare" | Out-Null
-          Copy-Item target/release/open-nexys.exe "$env:RUNNER_TEMP\bare\"
+          Copy-Item dist/open-nexys-windows-x86_64.exe "$env:RUNNER_TEMP\bare\"
           $env:LOCALAPPDATA = "$env:RUNNER_TEMP\data"
           $env:PATH = "C:\Windows\System32;C:\Windows"
-          & "$env:RUNNER_TEMP\bare\open-nexys.exe" build examples/blinky
+          & "$env:RUNNER_TEMP\bare\open-nexys-windows-x86_64.exe" build examples/blinky
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Copy-Item target/release/open-nexys-gui.exe "dist/OpenNexys-$env:GITHUB_REF_NAME.exe"
-          # What the VS Code extension downloads.
-          Copy-Item target/release/open-nexys.exe "dist/open-nexys-windows-x86_64.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
