@@ -184,7 +184,7 @@ impl EmulatorView {
         let info = match &sh.status {
             Status::Loading => {
                 ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new());
+                    crate::busy_dots(ui);
                     ui.label("Compiling the design…");
                 });
                 return;
@@ -876,6 +876,14 @@ fn load(src: Source) -> Result<(Emulator, String), String> {
     ))
 }
 
+/// Real time: how long to wait before running the `owed` cycles, if it is too early: until a
+/// screen frame's worth is due (or a `chunk`, on a computer that runs less than that at a
+/// time). Running each few microseconds as they pass kept a core busy with overhead.
+fn wait_for_clock(owed: f64, chunk: u64) -> Option<Duration> {
+    let due = (CLOCK_HZ / 60).min(chunk) as f64;
+    (owed < due).then(|| Duration::from_secs_f64(((due - owed) / CLOCK_HZ as f64).clamp(0.0005, 0.05)))
+}
+
 fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
     let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
     let (mut emu, engine) = match load(src) {
@@ -912,7 +920,7 @@ fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
     let status =
         |emu: &Emulator, rate: f64| Status::Running { info: info.clone(), seconds: emu.seconds(), rate };
     loop {
-        let (inputs, paused, real_time, scope) = {
+        let (paused, real_time, scope) = {
             let mut s = lock();
             if s.stop {
                 return;
@@ -938,12 +946,7 @@ fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
             }
             // (Nothing recorded while the scope is closed or stopped.)
             emu.set_probes(if s.scope.is_some() { s.probes } else { [Probe::Off; CHANNELS] });
-            let mut inputs = s.inputs;
-            inputs.buttons |= std::mem::take(&mut s.pressed);
-            for c in 0..4 {
-                inputs.pmod[c] |= std::mem::take(&mut s.pmod_pressed[c]);
-            }
-            (inputs, s.paused || off, s.real_time, s.scope)
+            (s.paused || off, s.real_time, s.scope)
         };
         if paused {
             lock().status = status(&emu, 0.0);
@@ -958,16 +961,26 @@ fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
             // What the clock owes since the last chunk (at most a quarter of a second's).
             owed += t.duration_since(last).as_secs_f64().min(0.25) * CLOCK_HZ as f64;
             last = t;
-            let n = (owed as u64).min(chunk);
-            if n < 1000 {
-                std::thread::sleep(Duration::from_millis(2));
+            if let Some(wait) = wait_for_clock(owed, chunk) {
+                std::thread::sleep(wait);
                 continue;
             }
-            n
+            (owed as u64).min(chunk)
         } else {
             chunk
         };
         // (A skipped stretch may run a little past the chunk: pace by what ran.)
+        // Take the inputs only when running: a press that arrived before a pacing wait or a
+        // pause must wait in `pressed` until a chunk runs, not be drained and dropped.
+        let inputs = {
+            let mut s = lock();
+            let mut inputs = s.inputs;
+            inputs.buttons |= std::mem::take(&mut s.pressed);
+            for c in 0..4 {
+                inputs.pmod[c] |= std::mem::take(&mut s.pmod_pressed[c]);
+            }
+            inputs
+        };
         let frame = emu.run_about(cycles, inputs);
         let ran = frame.cycles;
         let busy = t.elapsed().as_secs_f64().max(1e-6);
@@ -1001,5 +1014,24 @@ fn worker(src: Source, shared: &Mutex<Shared>, ctx: &egui::Context) {
             }
         }
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_for_a_frame_of_cycles() {
+        let frame = CLOCK_HZ / 60;
+        // A fast computer: nothing owed yet, wait one frame; a frame owed, run.
+        let wait = wait_for_clock(0.0, 20_000_000).unwrap();
+        assert!((wait.as_secs_f64() - 1.0 / 60.0).abs() < 1e-4, "{wait:?}");
+        assert_eq!(wait_for_clock(frame as f64, 20_000_000), None);
+        // A slow one never waits for more than it can run at a time.
+        assert_eq!(wait_for_clock(5_000.0, 5_000), None);
+        assert!(wait_for_clock(4_000.0, 5_000).unwrap() < Duration::from_millis(1));
+        // Ahead of the clock: longer, but it still looks at the inputs 20 times a second.
+        assert_eq!(wait_for_clock(-1e9, 20_000_000), Some(Duration::from_millis(50)));
     }
 }

@@ -1257,7 +1257,7 @@ impl App {
                 }
                 if self.unpacking.is_some() {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        busy_dots(ui);
                         ui.label("Unpacking the bundled tools (first start only)…");
                     });
                 } else if let Some((_, status)) = &self.toolchain {
@@ -1395,9 +1395,8 @@ impl App {
                 if let Some((name, i, n)) = run.stage {
                     ui.label(format!("{}/{} {name}", i + 1, n));
                 }
-                ui.add(egui::Spinner::new());
+                busy_dots(ui);
                 ui.weak(format!("{:.0}s", run.started.elapsed().as_secs_f64()));
-                ctx.request_repaint_after(std::time::Duration::from_millis(250));
             }
         });
         if let Some(n) = self.running.as_ref().and_then(|r| r.notice.as_ref()) {
@@ -1447,7 +1446,7 @@ impl App {
                 if ui.button("Cancel").clicked() {
                     p.cancel.cancel();
                 }
-                ui.add(egui::Spinner::new());
+                busy_dots(ui);
             }
         });
 
@@ -1751,6 +1750,24 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
     }
+}
+
+/// "Something is running": dots going round, a few steps a second. `egui::Spinner` redraws
+/// the whole window at the display's rate, taking CPU from the very tools it waits for.
+pub(crate) fn busy_dots(ui: &mut egui::Ui) {
+    const DOTS: usize = 8;
+    const STEP: f64 = 0.125;
+    let size = ui.style().spacing.interact_size.y;
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::hover());
+    let step = (ui.input(|i| i.time) / STEP) as usize % DOTS;
+    let color = ui.visuals().strong_text_color();
+    for i in 0..DOTS {
+        let angle = i as f32 / DOTS as f32 * std::f32::consts::TAU;
+        let age = (step + DOTS - i) % DOTS;
+        let at = rect.center() + egui::Vec2::angled(angle) * size * 0.32;
+        ui.painter().circle_filled(at, size * 0.075, color.gamma_multiply(1.0 - age as f32 / DOTS as f32));
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(STEP));
 }
 
 fn display_rel(root: &Path, p: &Path) -> String {
