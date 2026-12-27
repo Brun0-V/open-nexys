@@ -59,18 +59,27 @@ mod embedded {
     use std::fs::{self, File};
     use std::io::{Read, Seek, SeekFrom};
     use std::path::{Path, PathBuf};
-    use std::sync::OnceLock;
+    use std::sync::{Arc, OnceLock};
 
     pub const MAGIC: &[u8; 16] = b"open-nexys-tools";
     const FOOTER: u64 = 8 + MAGIC.len() as u64;
 
-    /// Where the archive is in the executable.
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    /// Where the archive is in the executable. The open file keeps the archive readable even
+    /// if the updater replaces the executable at that path before it is unpacked.
+    #[derive(Debug, Clone)]
     pub struct Archive {
-        exe: PathBuf,
+        file: Arc<File>,
         start: u64,
         len: u64,
     }
+
+    impl PartialEq for Archive {
+        fn eq(&self, other: &Self) -> bool {
+            self.start == other.start && self.len == other.len
+        }
+    }
+
+    impl Eq for Archive {}
 
     pub fn archive() -> Option<&'static Archive> {
         static ARCHIVE: OnceLock<Option<Archive>> = OnceLock::new();
@@ -86,12 +95,13 @@ mod embedded {
         f.read_exact(&mut magic).ok()?;
         let len = u64::from_le_bytes(len);
         (magic == *MAGIC).then_some(())?;
-        Some(Archive { exe: exe.to_path_buf(), start: end.checked_sub(len)?, len })
+        let start = end.checked_sub(len)?;
+        Some(Archive { file: Arc::new(f), start, len })
     }
 
     impl Archive {
         pub fn unpack(&self, to: &Path) -> std::io::Result<()> {
-            let mut f = File::open(&self.exe)?;
+            let mut f = self.file.try_clone()?;
             f.seek(SeekFrom::Start(self.start))?;
             tar::Archive::new(zstd::Decoder::new(f.take(self.len))?).unpack(to)
         }
@@ -324,8 +334,16 @@ mod tests {
         file.extend_from_slice(&(archive.len() as u64).to_le_bytes());
         file.extend_from_slice(embedded::MAGIC);
         std::fs::write(&exe, &file).unwrap();
-        embedded::find(&exe).unwrap().unpack(&dir.path().join("out")).unwrap();
+        let found = embedded::find(&exe).unwrap();
+        found.unpack(&dir.path().join("out")).unwrap();
         assert_eq!(std::fs::read(dir.path().join("out/bin/yosys")).unwrap(), b"hello");
+
+        // Replacing the executable after the archive was found (as the updater can) does not
+        // change what the open archive reads.
+        std::fs::rename(&exe, dir.path().join("old-program")).unwrap();
+        std::fs::write(&exe, b"a new program").unwrap();
+        found.unpack(&dir.path().join("out-replaced")).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("out-replaced/bin/yosys")).unwrap(), b"hello");
 
         // A length longer than the file is not ours.
         let n = file.len();
