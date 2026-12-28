@@ -37,6 +37,17 @@ runs:
         prefix="cargo-v2-${{ inputs.job }}-${{ runner.os }}-$rust-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "key=$prefix$deps" >> "$GITHUB_OUTPUT"
+    # Cargo unpacks every dependency's sources (29,000 files) before it compiles anything.
+    - name: Unpack sources on the faster drive
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        foreach ($dir in 'registry\src', 'git\checkouts') {
+          $link = "$env:USERPROFILE\.cargo\$dir"
+          if (Test-Path $link) { Remove-Item -Recurse -Force $link }
+          New-Item -ItemType Directory -Force -Path "D:\cargo\$dir", (Split-Path $link) | Out-Null
+          New-Item -ItemType Junction -Path $link -Target "D:\cargo\$dir" | Out-Null
+        }
     - name: Restore
       id: cache
       uses: actions/cache/restore@v4
