@@ -1,0 +1,50 @@
+name: Restore the compiled dependencies
+description: The cache that save-cargo wrote on main, for this job, system, compiler and Cargo.lock
+
+inputs:
+  job:
+    description: Which job's cache
+    required: true
+outputs:
+  key:
+    description: The key to save under
+    value: ${{ steps.key.outputs.key }}
+  hit:
+    description: "'true' when the cache is this exact key's"
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # The Rust the runner comes with: installing the newest stable takes 20 s on Windows.
+    # Not Swatinem/rust-cache: when the dependencies change, it drops everything compiled
+    # over a week ago from the cache it restores, and one new crate rebuilds ~350 (20 min).
+    # Cargo knows by itself what is still good. A new Rust release starts from nothing, which
+    # also keeps the leftovers of old versions from piling up.
+    - name: Cache key
+      id: key
+      shell: bash
+      run: |
+        rustc -vV
+        rust=$(rustc -vV | tr -d '\r' | sha256sum | cut -c1-12)
+        # The dependencies and build settings, without this project's own version numbers:
+        # a release that changes nothing else keeps its cache.
+        deps=$({
+          tr -d '\r' < Cargo.lock | awk '/^name = /{own = /"open-nexys/} !(own && /^version = /)'
+          tr -d '\r' < Cargo.toml | grep -v '^version = '
+          cat .cargo/config.toml | tr -d '\r'
+        } | sha256sum | cut -c1-16)
+        prefix="cargo-v2-${{ inputs.job }}-${{ runner.os }}-$rust-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix$deps" >> "$GITHUB_OUTPUT"
+    - name: Restore
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          target
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
