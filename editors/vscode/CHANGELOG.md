@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.5: faster synthesis
+
+Released together with `open-nexys` 0.8.5. The extension itself is unchanged.
+
+- Rebuilding after a change that does not touch the sources, such as moving a pin in the
+  `.ucf`, reuses the last netlist and goes straight to place and route. Designs that read
+  other files during synthesis (a ROM's contents, an include) are synthesized every time.
+- The bundled Linux Yosys no longer reads the processor count from a file about 90,000 times
+  per design. In LXC containers, where that is slow, a small build goes from 15 s to 5 s; on
+  other Linux systems the gain is much smaller.
+
 ## 0.8.4: less compute
 
 Released together with `open-nexys` 0.8.4. The extension itself is unchanged.

@@ -154,6 +154,13 @@ EOF
 cat >> "$OUT/README.txt" <<EOF
   GHDL $GHDL_VERSION (mcode)   https://github.com/ghdl/ghdl/releases/tag/v$GHDL_VERSION
 EOF
+if [ "${PLATFORM%%-*}" = linux ]; then
+  cat >> "$OUT/README.txt" <<EOF
+
+Added by Open Nexys: lib/nprocs.so, which the bin/yosys script preloads to make Yosys
+faster. Its source is packaging/tools/nprocs.c in the Open Nexys repository.
+EOF
+fi
 cat >> "$OUT/README.txt" <<EOF
 
 Their licenses are in licenses/. Source code for each is available from the

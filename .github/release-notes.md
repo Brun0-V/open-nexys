@@ -11,4 +11,4 @@
 | `open-nexys-linux-x86_64` | The bare Linux command-line tool. The VS Code extension downloads this; you don't need it otherwise. |
 
 Every download includes the open-source tools (Yosys, GHDL, openFPGALoader) the default flow needs. To build with Xilinx ISE 14.7 WebPACK instead, see the [setup guide](https://github.com/Brun0-V/open-nexys#1-setup).
-The bundled tools are unmodified upstream binaries; their versions, licenses and source links are in `tools/README.txt` and `tools/licenses/`.
+The bundled tools are unmodified upstream binaries (on Linux, started with a small library of ours that makes Yosys faster); their versions, licenses and source links are in `tools/README.txt` and `tools/licenses/`.
