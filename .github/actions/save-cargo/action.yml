@@ -1,0 +1,28 @@
+name: Save the compiled dependencies
+description: >-
+  For main only: a pull request's cache could be used by that pull request alone, and pushes
+  main's out of the repository's 10 GB.
+
+inputs:
+  key:
+    description: The key from restore-cargo
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Leave this project's own crates out of the cache
+      shell: bash
+      run: |
+        rm -rf target/tmp target/*/incremental target/*/examples
+        find target -mindepth 1 -path 'target/*open*nexys*' -prune -exec rm -rf {} +
+        du -sh target
+    - name: Save
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          target
+        key: ${{ inputs.key }}

@@ -17,8 +17,35 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Faster compiling and linking. A failed test still names its file and line.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
+  # `lint` and `test` compile different things (metadata against code), so one after the other
+  # they only waited for each other. Each keeps its own cache.
+  lint:
+    name: lint (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - id: cargo
+        uses: ./.github/actions/restore-cargo
+        with:
+          job: lint
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - uses: ./.github/actions/save-cargo
+        if: github.ref == 'refs/heads/main' && steps.cargo.outputs.hit != 'true'
+        with:
+          key: ${{ steps.cargo.outputs.key }}
+
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -28,46 +55,19 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        id: rust
+      - id: cargo
+        uses: ./.github/actions/restore-cargo
         with:
-          components: clippy, rustfmt
-      # Not Swatinem/rust-cache: when the dependencies change, it drops everything compiled
-      # over a week ago from the cache it restores, and one new crate rebuilds ~350 (20 min).
-      # Cargo knows by itself what is still good. A new Rust release starts from nothing, which
-      # also keeps the leftovers of old versions from piling up.
-      - name: Cache key
-        id: key
-        shell: bash
-        run: |
-          # The dependencies and build settings, without this project's own version numbers:
-          # a release that changes nothing else keeps its cache.
-          deps=$({
-            tr -d '\r' < Cargo.lock | awk '/^name = /{own = /"open-nexys/} !(own && /^version = /)'
-            tr -d '\r' < Cargo.toml | grep -v '^version = '
-            cat .cargo/config.toml | tr -d '\r'
-          } | sha256sum | cut -c1-16)
-          prefix="cargo-v1-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-"
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$deps" >> "$GITHUB_OUTPUT"
-      - name: Restore the compiled dependencies
-        id: cache
-        uses: actions/cache/restore@v4
+          job: test
+      - uses: taiki-e/install-action@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ steps.key.outputs.key }}
-          restore-keys: ${{ steps.key.outputs.prefix }}
-      - name: Format
-        if: runner.os == 'Linux'
-        run: cargo fmt --all --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+          tool: nextest
+      # nextest runs the tests of all the test programs side by side; `cargo test` runs one
+      # program after the other. It does not run documentation tests.
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo nextest run --workspace --locked
+      - name: Documentation tests
+        run: cargo test --workspace --locked --doc
       # `--workspace`, for the libraries the tests just built: for `-p open-nexys` alone Cargo
       # picks other features of the dependencies and compiles many of them again.
       - name: Build the CLI
@@ -103,23 +103,7 @@ jobs:
           name: vsix
           path: editors/vscode/*.vsix
 
-      # Only main saves (1.3-1.5 GB per system): a pull request's cache could be used by that
-      # pull request alone, and pushes main's out of the repository's 10 GB.
-      - name: Leave this project's own crates out of the cache
-        id: prune
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          rm -rf target/tmp target/*/incremental target/*/examples
-          find target -mindepth 1 -path 'target/*open*nexys*' -prune -exec rm -rf {} +
-          du -sh target
-      - name: Save the compiled dependencies
-        if: steps.prune.outcome == 'success'
-        uses: actions/cache/save@v4
+      - uses: ./.github/actions/save-cargo
+        if: github.ref == 'refs/heads/main' && steps.cargo.outputs.hit != 'true'
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ steps.key.outputs.key }}
+          key: ${{ steps.cargo.outputs.key }}
