@@ -4,7 +4,7 @@
 # upstream releases. The result goes in a `tools` folder next to the open-nexys executables.
 #
 # Usage: packaging/tools/bundle-tools.sh <linux-x64|windows-x64> <out-dir>
-# Needs: curl, tar, unzip, objdump (binutils). Downloads are cached in target/tool-cache.
+# Needs: curl, tar, unzip, objdump (binutils), gcc (Linux bundle). Downloads are cached in target/tool-cache.
 #
 # To update: bump the pins below, run this script for both platforms, and build a project
 # with each result (CI runs `open-nexys build examples/blinky` against it).
@@ -72,6 +72,11 @@ linux-*)
   done | sort -u | while read -r lib; do
     case "$lib" in "$SRC/lib/"*) cp -L "$lib" "$OUT/lib/" ;; esac
   done
+  # Yosys asks how many processors there are ~90,000 times per design, and glibc reads a
+  # file each time (in LXC containers, 12 of a 15 s synthesis). Preload an answer it keeps.
+  gcc -shared -fPIC -O2 -Wall -Werror -o "$OUT/lib/nprocs.so" "$ROOT/packaging/tools/nprocs.c"
+  sed -i 's|--library-path "$release_topdir_abs"/lib |&--preload "$release_topdir_abs"/lib/nprocs.so |' "$OUT/bin/yosys"
+  grep -q -- '--preload' "$OUT/bin/yosys" || { echo "the suite's yosys wrapper has changed" >&2; exit 1; }
   licenses yosys ghdl ghdl-yosys-plugin openfpgaloader libftdi libusb
   # Simulation needs a standalone GHDL. The suite's is an LLVM build, which links every
   # testbench with gcc; the mcode build runs it in memory. It wants glibc 2.38, so like the
