@@ -6,6 +6,7 @@
 
 pub mod ise;
 pub mod open;
+mod synth_cache;
 
 use std::fmt;
 use std::path::PathBuf;

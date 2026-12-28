@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::synth_cache::SynthCache;
 use super::{
     Backend, BackendKind, BuildError, BuildEvent, BuildOutcome, BuildRequest, BuildSummary, LineKind,
     ToolPaths, ToolchainStatus,
@@ -148,6 +149,7 @@ impl OpenBackend {
         let mut errors = Vec::new();
         let mut warnings = 0usize;
 
+        let mut inputs: Vec<String> = copies.iter().map(|(copy, _)| copy.clone()).collect();
         let mut script = String::new();
         for v in &verilog {
             script.push_str(&format!("read_verilog {v}\n"));
@@ -197,11 +199,14 @@ impl OpenBackend {
                 fs::write(work.join(&out_v), &out.stdout)
                     .map_err(|e| BuildError::io(format!("writing {out_v}"), e))?;
                 script.push_str(&format!("read_verilog {out_v}\n"));
+                // Yosys does not see the VHDL then.
+                inputs = verilog.iter().cloned().chain([out_v]).collect();
             }
             None => {}
         }
         Ok(DesignInput {
             script,
+            inputs,
             ghdl_module: matches!(frontend, Some(VhdlFrontend::Plugin(true))),
             copies,
             errors,
@@ -426,6 +431,8 @@ fn read_ucf(path: &std::path::Path) -> Result<UcfSettings, BuildError> {
 /// The sources read into Yosys: see [`OpenBackend::read_design`].
 struct DesignInput {
     script: String,
+    /// The files the script reads, relative to `work`.
+    inputs: Vec<String>,
     /// Yosys needs `-m ghdl`.
     ghdl_module: bool,
     /// (copy under `work`, the user's file), to put the user's file names back into messages.
@@ -477,6 +484,24 @@ fn restore_vhdl_ranges(json: &str, project: &crate::project::Project, top: &str)
         }
     }
     changed.then(|| serde_json::to_string(&root).ok()).flatten()
+}
+
+/// Tells one installed Yosys (and GHDL plugin) from another, or from its next version.
+fn tool_id(yosys: &Path) -> String {
+    let real = yosys.canonicalize().unwrap_or_else(|_| yosys.to_path_buf());
+    let mut id = real.display().to_string();
+    // In the OSS CAD Suite layout `bin/yosys` is a script that runs `libexec/yosys`.
+    for file in ["bin/yosys", "libexec/yosys", "share/yosys/plugins/ghdl.so"] {
+        let file = match (file, real.parent().and_then(Path::parent)) {
+            ("bin/yosys", _) => real.clone(),
+            (_, Some(prefix)) => prefix.join(file),
+            _ => continue,
+        };
+        if let Ok(m) = fs::metadata(file) {
+            id.push_str(&format!(" {} {:?}", m.len(), m.modified().ok()));
+        }
+    }
+    id
 }
 
 fn map_paths(copies: &[(String, String)], mut line: String) -> String {
@@ -579,7 +604,7 @@ impl Backend for OpenBackend {
         let stage = "Synthesize (GHDL + Yosys)";
         events(BuildEvent::StageStarted { name: stage, index: 0, total: STAGES });
 
-        let DesignInput { mut script, ghdl_module, copies, mut errors, mut warnings } =
+        let DesignInput { mut script, inputs, ghdl_module, copies, mut errors, mut warnings } =
             self.read_design(&yosys, project, top, &work, stage, events)?;
         let map_paths = |line: String| map_paths(&copies, line);
         // Wide-LUT muxes (MUXF5..8) are not placed yet; Yosys builds them from LUTs instead.
@@ -590,12 +615,8 @@ impl Backend for OpenBackend {
              stat\ndelete =A:blackbox =A:whitebox\nwrite_json {top}.json\n"
         ));
         fs::write(work.join("synth.ys"), &script).map_err(|e| BuildError::io("writing synth.ys", e))?;
-        let mut cmd = tool_command(&yosys);
-        if ghdl_module {
-            cmd.args(["-m", "ghdl"]);
-        }
-        cmd.args(["-l", "yosys.log", "-s", "synth.ys"]).current_dir(&work);
-        let status = run_streaming(cmd, &req.cancel, &mut |line| {
+        // What Yosys says, live or from the run that is being reused.
+        let mut say = |line: String| {
             let line = map_paths(line);
             let kind = LineKind::classify(&line);
             match kind {
@@ -604,14 +625,34 @@ impl Backend for OpenBackend {
                 LineKind::Normal => {}
             }
             events(BuildEvent::Output { line, kind });
-        })
-        .map_err(|e| match e {
-            RunError::Cancelled => BuildError::Cancelled,
-            e => BuildError::io("running yosys", std::io::Error::other(e.to_string())),
-        })?;
-        events(BuildEvent::StageFinished { name: stage, ok: status.success() });
-        if !status.success() {
-            return Err(BuildError::StageFailed { stage, code: status.code(), errors, hint: None });
+        };
+        let tool = format!("{ghdl_module} {}", tool_id(&yosys));
+        let cache = SynthCache::new(&work, top, &script, &inputs, &tool);
+        if let Some(output) = cache.reuse() {
+            output.into_iter().for_each(&mut say);
+            say("Sources unchanged: reused the last build's netlist, with its messages above.".into());
+            events(BuildEvent::StageFinished { name: stage, ok: true });
+        } else {
+            cache.clear();
+            let mut cmd = tool_command(&yosys);
+            if ghdl_module {
+                cmd.args(["-m", "ghdl"]);
+            }
+            cmd.args(["-l", "yosys.log", "-s", "synth.ys"]).current_dir(&work);
+            let mut output = Vec::new();
+            let status = run_streaming(cmd, &req.cancel, &mut |line| {
+                output.push(line.clone());
+                say(line);
+            })
+            .map_err(|e| match e {
+                RunError::Cancelled => BuildError::Cancelled,
+                e => BuildError::io("running yosys", std::io::Error::other(e.to_string())),
+            })?;
+            events(BuildEvent::StageFinished { name: stage, ok: status.success() });
+            if !status.success() {
+                return Err(BuildError::StageFailed { stage, code: status.code(), errors, hint: None });
+            }
+            cache.store(output);
         }
         if req.cancel.is_cancelled() {
             return Err(BuildError::Cancelled);

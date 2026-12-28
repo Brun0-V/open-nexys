@@ -98,6 +98,8 @@ VHDL ──► GHDL + Yosys ──► netlist ──► open-nexys-fabric ──
 | Bitstream generation | Packet format implemented according to Xilinx UG332 |
 | Self-check | The generated bitstream is decoded back into gates (`pnr/gatesim.rs`) and simulated for 2,000 cycles alongside the Yosys netlist (`pnr/sim.rs`), using random inputs. Every output and flip-flop is compared. |
 
+A build whose sources, Yosys script and Yosys are the ones of the last build reuses its netlist (`backend/synth_cache.rs`), so a change to the UCF goes straight to place and route. Designs that may read other files during synthesis (VHDL `file`, `$readmemh`, `` `include ``) are synthesized every time.
+
 ### Validation
 
 The open-source flow has been validated in several ways:

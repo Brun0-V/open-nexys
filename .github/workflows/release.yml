@@ -24,7 +24,7 @@ jobs:
         id: cache
         with:
           path: bundled-tools
-          key: bundled-tools-${{ hashFiles('packaging/tools/bundle-tools.sh') }}
+          key: bundled-tools-${{ hashFiles('packaging/tools/**') }}
       - name: Bundle
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
