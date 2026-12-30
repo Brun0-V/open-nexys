@@ -103,6 +103,10 @@ EOF
   ;;
 windows-*)
   for t in yosys yosys-abc openFPGALoader; do cp "$SRC/bin/$t.exe" "$OUT/bin/"; done
+  # Yosys names its own folder in UTF-8 but opens files in Windows' code page, so it finds
+  # nothing under a path like C:\Users\José. A manifest next to a program that has none inside
+  # makes UTF-8 its code page (Windows 10 1903 and later).
+  for t in yosys yosys-abc; do cp "$ROOT/packaging/tools/utf8.manifest" "$OUT/bin/$t.exe.manifest"; done
   # DLLs the executables need, recursively. Copied next to them, where Windows looks first.
   # DLLs not in the suite (kernel32, ucrtbase, ...) come with Windows.
   find_dll() { find "$SRC/bin" "$SRC/lib" -maxdepth 1 -iname "$1" -print -quit; }
@@ -159,6 +163,13 @@ if [ "${PLATFORM%%-*}" = linux ]; then
 
 Added by Open Nexys: lib/nprocs.so, which the bin/yosys script preloads to make Yosys
 faster. Its source is packaging/tools/nprocs.c in the Open Nexys repository.
+EOF
+fi
+if [ "${PLATFORM%%-*}" = windows ]; then
+  cat >> "$OUT/README.txt" <<EOF
+
+Added by Open Nexys: bin/yosys.exe.manifest and bin/yosys-abc.exe.manifest, which let them
+work in folders with accented letters.
 EOF
 fi
 cat >> "$OUT/README.txt" <<EOF
