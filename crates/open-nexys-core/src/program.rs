@@ -500,6 +500,17 @@ fn program_chain<C: adept::Cable>(
     Ok(ProgramReport { tool, device: dev, file: file.to_path_buf(), booted })
 }
 
+/// openFPGALoader's message when there is no device with the ID it was asked for.
+const OFL_NOT_OPENED: &str = "failed to open Digilent Adept USB device";
+
+/// That message always says `1443:0007`, whatever ID was tried: put the right one.
+fn name_tried_id(line: &str, pid: u16) -> String {
+    line.replace(
+        &format!("{OFL_NOT_OPENED} (1443:0007)"),
+        &format!("{OFL_NOT_OPENED} ({DIGILENT_VID:04x}:{pid:04x})"),
+    )
+}
+
 fn program_ofl(
     exe: &Path,
     file: &Path,
@@ -547,15 +558,21 @@ fn program_ofl(
         ));
         let mut cmd = base(*pid);
         cmd.arg("--detect");
-        let (_, _, lines) = run(cmd, cancel, tool, log)?;
+        let named = |l: &str| pid.map_or(l.to_string(), |p| name_tried_id(l, p));
+        let (_, _, lines) = run(cmd, cancel, tool, &mut |l| log(named(&l)))?;
         chain = parse_ofl_detect(&lines);
         if !chain.is_empty() {
             used_pid = *pid;
             break;
         }
-        last = last_meaningful(&lines);
+        last = named(&last_meaningful(&lines));
     }
     if chain.is_empty() {
+        // Nothing there under any of the IDs: name them all, not just the last one.
+        if pids.len() > 1 && last.contains(OFL_NOT_OPENED) {
+            let ids: Vec<_> = pids.iter().flatten().map(|p| format!("{DIGILENT_VID:04x}:{p:04x}")).collect();
+            last = format!("openFPGALoader could not open a Digilent USB device ({})", ids.join(", "));
+        }
         let hint = if cfg!(target_os = "linux") {
             " Is the board plugged in and switched on? On Linux the USB device also needs permissions (see docs/PROGRAMMING.md for the udev rule)."
         } else if cfg!(windows) && !usb_digilent_pids().is_empty() {
@@ -666,6 +683,14 @@ mod tests {
         let chain = parse_adept_init(&lines(i));
         assert_eq!(pick(&chain, Target::Fpga).unwrap().name, "xc3s500e");
         assert_eq!(pick(&chain, Target::Flash).unwrap().index, 1);
+    }
+
+    #[test]
+    fn names_the_usb_id_that_was_tried() {
+        let l = "JTAG init failed with: DigilentAdept: failed to open Digilent Adept USB device (1443:0007)";
+        assert!(name_tried_id(l, 1).ends_with("(1443:0001)"));
+        assert_eq!(name_tried_id(l, 7), l);
+        assert_eq!(name_tried_id("Cable PID overridden", 1), "Cable PID overridden");
     }
 
     #[test]

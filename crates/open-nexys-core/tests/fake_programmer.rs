@@ -131,3 +131,28 @@ fn reports_missing_board() {
         other => panic!("unexpected {other:?}"),
     }
 }
+
+/// openFPGALoader names 1443:0007 whatever ID it was asked for.
+#[test]
+fn no_board_names_the_ids_that_were_tried() {
+    if !program::usb_digilent_pids().is_empty() {
+        return;
+    }
+    let (tmp, bit) = setup();
+    let exe = script(
+        tmp.path(),
+        "openFPGALoader",
+        "echo 'JTAG init failed with: DigilentAdept: failed to open Digilent Adept USB device (1443:0007)'; exit 1",
+    );
+    let opts = ProgramOptions {
+        tool: Some(ToolKind::OpenFpgaLoader),
+        openfpgaloader: Some(exe),
+        ..Default::default()
+    };
+    let mut log = Vec::new();
+    let e = program::program(&bit, Target::Fpga, &opts, &CancelToken::new(), &mut |l| log.push(l));
+    let e = e.unwrap_err().to_string();
+    assert!(e.contains("(1443:0007, 1443:0001)"), "{e}");
+    let errors: Vec<_> = log.iter().filter(|l| l.contains("failed to open")).collect();
+    assert!(errors.len() == 2 && errors[1].ends_with("(1443:0001)"), "{log:?}");
+}

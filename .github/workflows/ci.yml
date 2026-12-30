@@ -74,6 +74,29 @@ jobs:
         run: cargo build --locked --workspace --bin open-nexys
       - name: Check the example project
         run: target/debug/open-nexys check examples/blinky
+      # A user name like José puts one in the path of everything Open Nexys unpacks. Drive C:
+      # has short (8.3) names to fall back on and D: may not: both must work. The tools are the
+      # last release's; the release workflow does the same with the ones it is about to ship.
+      - name: Build from a folder with an accented letter
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.8.5 --pattern '*-windows-x86_64.zip' --output "$env:RUNNER_TEMP\tools.zip"
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          foreach ($drive in 'C:', 'D:') {
+            $dir = "$drive\accents\José\open nexys"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            tar -C $dir -xf "$env:RUNNER_TEMP\tools.zip"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Copy-Item -Recurse examples/blinky "$dir\blinky"
+            & "$dir\open-nexys.exe" build "$dir\blinky" # TEMPORARY: 0.8.5, expected to fail
+            Write-Host "0.8.5 on ${drive}: exit code $LASTEXITCODE"
+            Copy-Item -Force target/debug/open-nexys.exe $dir
+            & "$dir\open-nexys.exe" build "$dir\blinky"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
 
       # The VS Code extension, driving the same binary.
       - uses: actions/setup-node@v4

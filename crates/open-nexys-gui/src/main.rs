@@ -112,6 +112,14 @@ fn main() -> eframe::Result<()> {
     r
 }
 
+/// The size to shrink a window to so that it fits on its monitor with its title bar and the
+/// taskbar (`None`: it fits). eframe only keeps it within the largest monitor, without them.
+fn fit_to_monitor(window: egui::Vec2, monitor: egui::Vec2) -> Option<egui::Vec2> {
+    let max = (monitor - egui::vec2(16.0, 88.0)).max(egui::vec2(640.0, 480.0));
+    let fitted = window.min(max);
+    (fitted != window).then_some(fitted)
+}
+
 /// Remembered between sessions.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -219,6 +227,8 @@ struct App {
     wave_view: Option<wave::WaveView>,
     /// The board emulator window.
     emulator_view: Option<emulator::EmulatorView>,
+    /// The window was checked against its monitor's size.
+    fitted: bool,
     updater: updater::Updater,
     tab: Tab,
     /// The I/O planner's table, made when the tab is first opened.
@@ -240,6 +250,7 @@ impl App {
             rtl_view: None,
             wave_view: None,
             emulator_view: None,
+            fitted: false,
             updater: updater::Updater::new(),
             tab: Tab::Project,
             planner: None,
@@ -683,13 +694,13 @@ impl App {
             Some(Running { rx, cancel, stage: None, started: std::time::Instant::now(), notice: None });
     }
 
-    /// The bitstream the current project builds to, if it exists.
     /// The emulator runs the sources when it can (see [`emulator::Source`]).
-    fn emulator_source(&self, bit: PathBuf) -> emulator::Source {
+    fn emulator_source(&self, bit: Option<PathBuf>) -> emulator::Source {
         let sources = self.analysis.top.clone().map(|top| (self.project.clone(), top, self.tools()));
         emulator::Source { bit, sources }
     }
 
+    /// The bitstream the current project builds to, if it exists.
     fn current_bitstream(&self) -> Option<PathBuf> {
         let top = self.analysis.top.as_deref()?;
         Some(self.project.output_bit(top)).filter(|p| p.is_file())
@@ -893,7 +904,7 @@ impl App {
                     }
                     // So does an open emulator: it runs the new bitstream from the start.
                     if self.emulator_view.is_some() {
-                        let src = self.emulator_source(o.bitstream.clone());
+                        let src = self.emulator_source(Some(o.bitstream.clone()));
                         self.emulator_view = Some(emulator::EmulatorView::start(src, ctx));
                     }
                     Outcome::Success(o, secs)
@@ -1017,11 +1028,8 @@ impl App {
                 }
                 if ui
                     .add_enabled(self.wave_view.is_some(), egui::Button::new("Waveform"))
-                    .on_hover_text(if self.wave_view.is_some() {
-                        "The signals of the last simulation over time"
-                    } else {
-                        "Simulate a testbench first"
-                    })
+                    .on_hover_text("The signals of the last simulation over time")
+                    .on_disabled_hover_text("Simulate a testbench first")
                     .clicked()
                 {
                     ui.close_menu();
@@ -1030,14 +1038,10 @@ impl App {
                     }
                 }
                 let layout = self.current_layout();
-                let tip = if layout.is_some() {
-                    "Where the design was placed on the chip and how it is routed"
-                } else {
-                    "Build with the open toolchain first"
-                };
                 if ui
                     .add_enabled(layout.is_some(), egui::Button::new("Chip layout"))
-                    .on_hover_text(tip)
+                    .on_hover_text("Where the design was placed on the chip and how it is routed")
+                    .on_disabled_hover_text("Build with the open toolchain first")
                     .clicked()
                 {
                     ui.close_menu();
@@ -1380,8 +1384,9 @@ impl App {
                     !busy && has_bench,
                     egui::Button::new("⏵ Simulate").min_size([110.0, 30.0].into()),
                 )
-                .on_hover_text(if has_bench {
-                    "Run the testbench with GHDL and write a waveform"
+                .on_hover_text("Run the testbench with GHDL and write a waveform")
+                .on_disabled_hover_text(if has_bench {
+                    "Wait for the running task to end"
                 } else {
                     "Add a testbench (an entity without ports) to simulate"
                 })
@@ -1393,9 +1398,8 @@ impl App {
                 self.stop_time_field(ui, !busy);
             }
             // Needs only the sources and a top entity (no pins), like a simulation.
-            let has_top = self.analysis.top.is_some();
             if ui
-                .add_enabled(!busy && has_top, egui::Button::new("RTL schematic").min_size([110.0, 30.0].into()))
+                .add_enabled(!busy && self.analysis.top.is_some(), egui::Button::new("RTL schematic").min_size([110.0, 30.0].into()))
                 .on_hover_text("Show the design's adders, muxes, registers and submodules wired together (no build needed)")
                 .clicked()
             {
@@ -1417,43 +1421,49 @@ impl App {
         }
 
         ui.horizontal(|ui| {
+            let has_top = self.analysis.top.is_some();
             let have_bit = self.current_bitstream().is_some();
             let idle = self.running.is_none() && self.programming.is_none();
-            let tip = if have_bit { "" } else { "Build the bitstream first" };
+            let why_not = if have_bit { "Wait for the running task to end" } else { "Build the bitstream first" };
             if ui
                 .add_enabled(have_bit && idle, egui::Button::new("⚡ Program FPGA"))
-                .on_hover_text(if have_bit { "Load the design over USB (lost at power-off)" } else { tip })
+                .on_hover_text("Load the design over USB (lost at power-off)")
+                .on_disabled_hover_text(why_not)
                 .clicked()
             {
                 self.start_program(ctx, program::Target::Fpga);
             }
             if ui
                 .add_enabled(have_bit && idle, egui::Button::new("Write to flash"))
-                .on_hover_text(if have_bit {
-                    "Store the design in the Platform Flash (kept at power-off)"
-                } else {
-                    tip
-                })
+                .on_hover_text("Store the design in the Platform Flash (kept at power-off)")
+                .on_disabled_hover_text(why_not)
                 .clicked()
             {
                 self.start_program(ctx, program::Target::Flash);
             }
-            if ui.add_enabled(have_bit && idle, egui::Button::new("Save .mcs…")).clicked() {
+            if ui
+                .add_enabled(have_bit && idle, egui::Button::new("Save .mcs…"))
+                .on_disabled_hover_text(why_not)
+                .clicked()
+            {
                 self.save_mcs();
             }
+            // Runs the sources, which needs the UCF to know their pins; else the bitstream.
+            let can_emulate = have_bit || (has_top && self.project.constraints.is_some());
             if ui
-                .add_enabled(have_bit, egui::Button::new("Emulate board"))
-                .on_hover_text(if have_bit {
-                    "Run the bitstream on a simulated Nexys 2: flip its switches, press its buttons, watch its LEDs and display"
+                .add_enabled(can_emulate, egui::Button::new("Emulate board"))
+                .on_hover_text(
+                    "Run the design on a simulated Nexys 2 (no build needed): flip its switches, press its buttons, watch its LEDs and display",
+                )
+                .on_disabled_hover_text(if has_top {
+                    "Add a UCF first: it says which pins the design uses"
                 } else {
-                    tip
+                    "Add the design's VHDL sources first"
                 })
                 .clicked()
             {
-                if let Some(bit) = self.current_bitstream() {
-                    let src = self.emulator_source(bit);
-                    self.emulator_view = Some(emulator::EmulatorView::start(src, ctx));
-                }
+                let src = self.emulator_source(self.current_bitstream());
+                self.emulator_view = Some(emulator::EmulatorView::start(src, ctx));
             }
             if let Some(p) = &self.programming {
                 if ui.button("Cancel").clicked() {
@@ -1641,6 +1651,26 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Once, when the window opens (the monitor is not always known on the first frame).
+        if !self.fitted {
+            let v = ctx.input(|i| i.viewport().clone());
+            if let (Some(window), Some(monitor)) = (v.inner_rect, v.monitor_size) {
+                self.fitted = true;
+                let free = v.maximized != Some(true) && v.fullscreen != Some(true);
+                if let Some(size) = fit_to_monitor(window.size(), monitor).filter(|_| free) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                    // Centred too, or its end could still be off the screen. Only on the main
+                    // monitor, the one at 0,0: egui does not tell where the others are.
+                    let on_main =
+                        |r: &egui::Rect| egui::Rect::from_min_size(egui::Pos2::ZERO, monitor).contains(r.min);
+                    if let Some(outer) = v.outer_rect.filter(on_main) {
+                        let frame = outer.size() - window.size();
+                        let room = (monitor - size - frame - egui::vec2(0.0, 48.0)).max(egui::Vec2::ZERO);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition((room / 2.0).to_pos2()));
+                    }
+                }
+            }
+        }
         self.poll_build(ctx);
         self.poll_program(ctx);
         if self.unpacking.as_ref().is_some_and(|rx| rx.try_recv().is_ok()) {
@@ -1790,6 +1820,20 @@ fn display_rel(root: &Path, p: &Path) -> String {
 fn open_folder(dir: &Path) {
     let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
     let _ = std::process::Command::new(program).arg(dir).spawn();
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn fits_small_screens() {
+        let default = egui::vec2(960.0, 760.0);
+        assert_eq!(fit_to_monitor(default, egui::vec2(1920.0, 1080.0)), None);
+        assert_eq!(fit_to_monitor(default, egui::vec2(1366.0, 768.0)), Some(egui::vec2(960.0, 680.0)));
+        // Never under the smallest size the window can have.
+        assert_eq!(fit_to_monitor(default, egui::vec2(640.0, 480.0)), Some(egui::vec2(640.0, 480.0)));
+    }
 }
 
 #[cfg(test)]
