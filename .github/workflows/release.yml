@@ -138,7 +138,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\bare" | Out-Null
           Copy-Item dist/open-nexys-windows-x86_64.exe "$env:RUNNER_TEMP\bare\"
-          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\data"
+          # Where it unpacks the tools, for a user name with an accent.
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\José\data"
+          $env:TEMP = $env:TMP = "$env:RUNNER_TEMP\José\tmp"
+          New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
           $env:PATH = "C:\Windows\System32;C:\Windows"
           & "$env:RUNNER_TEMP\bare\open-nexys-windows-x86_64.exe" build examples/blinky
           if ($LASTEXITCODE -ne 0) { exit 1 }

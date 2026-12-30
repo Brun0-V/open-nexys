@@ -68,12 +68,23 @@ pub fn find(name: &str) -> Option<&'static Example> {
 /// Where the examples are copied to be opened: `Documents/OpenNexys/examples` (the home
 /// folder when there is no Documents folder).
 pub fn default_dir() -> Option<PathBuf> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)?;
-    let docs = home.join("Documents");
-    let base = if docs.is_dir() { docs } else { home };
-    Some(base.join("OpenNexys").join("examples"))
+    let home = crate::util::home_dir();
+    // Up to 0.8.5 a Documents folder that had been moved was not found, and they went here.
+    let old = home.iter().flat_map(|h| [h.join("Documents"), h.clone()]).map(in_folder).collect();
+    let new = in_folder(crate::util::documents_dir().or(home)?);
+    Some(keep_using(new, old))
+}
+
+fn in_folder(base: PathBuf) -> PathBuf {
+    base.join("OpenNexys").join("examples")
+}
+
+/// `new`, unless only an `old` folder is there: the user's changed copies are in it.
+fn keep_using(new: PathBuf, old: Vec<PathBuf>) -> PathBuf {
+    if new.is_dir() {
+        return new;
+    }
+    old.into_iter().find(|d| d.is_dir()).unwrap_or(new)
 }
 
 impl Example {
@@ -110,6 +121,17 @@ mod tests {
             assert!(!analysis.has_errors(), "{}: {:?}", e.name, analysis.diagnostics);
             assert_eq!(analysis.top.as_deref(), Some(e.name), "{}", e.name);
         }
+    }
+
+    #[test]
+    fn stays_in_the_folder_already_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, old) = (dir.path().join("new"), dir.path().join("old"));
+        assert_eq!(keep_using(new.clone(), vec![old.clone()]), new);
+        std::fs::create_dir(&old).unwrap();
+        assert_eq!(keep_using(new.clone(), vec![old.clone()]), old);
+        std::fs::create_dir(&new).unwrap();
+        assert_eq!(keep_using(new.clone(), vec![old]), new);
     }
 
     #[test]

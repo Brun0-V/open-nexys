@@ -202,17 +202,27 @@ pub fn is_executable(path: &Path) -> bool {
 /// folder (the OSS CAD Suite layout: `bin\yosys.exe` + `lib\*.dll`) is put on `PATH` so the
 /// tool finds its DLLs even when only `bin` is on `PATH` or the tool was given by full path.
 pub fn tool_command(exe: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new(exe);
-    // GHDL finds its standard libraries (`<prefix>/lib/ghdl`) from its own path, which fails
-    // for some paths (e.g. Windows `\\?\` ones); give it the prefix when it is the usual one.
     let is_ghdl = exe.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("ghdl"));
+    // On Windows, GHDL garbles the letters outside ASCII of a `GHDL_PREFIX` (a user called José
+    // has one in every path of the profile folder), so run it by its short name, all ASCII.
+    let short = if cfg!(windows) && is_ghdl { ascii_path(exe) } else { None };
+    let exe = short.as_deref().unwrap_or(exe);
+    let mut cmd = std::process::Command::new(exe);
     if is_ghdl && std::env::var_os("GHDL_PREFIX").is_none() {
-        let prefix = exe.parent().and_then(Path::parent).map(|p| p.join("lib").join("ghdl"));
-        if let Some(prefix) = prefix.filter(|p| p.join("std").is_dir() || p.join("ieee").is_dir()) {
+        if let Some(prefix) = ghdl_prefix(exe, cfg!(windows)) {
             cmd.env("GHDL_PREFIX", prefix);
         }
     }
     if cfg!(windows) {
+        // Yosys does not quote its temporary files' paths, so a space in them stops it. Windows
+        // itself shortens a profile's TEMP that has one; do the same for any other.
+        let temp = std::env::temp_dir();
+        let spaced = |p: &Path| p.to_string_lossy().contains(' ');
+        if spaced(&temp) {
+            if let Some(short) = short_path(&temp).filter(|p| !spaced(p)) {
+                cmd.env("TMP", &short).env("TEMP", &short);
+            }
+        }
         let lib = exe.parent().and_then(Path::parent).map(|p| p.join("lib")).filter(|l| l.is_dir());
         if let Some(lib) = lib {
             let mut dirs = vec![lib];
@@ -225,6 +235,49 @@ pub fn tool_command(exe: &Path) -> std::process::Command {
         }
     }
     cmd
+}
+
+/// The `GHDL_PREFIX` to run `exe` with. GHDL finds its standard libraries (`<prefix>/lib/ghdl`)
+/// from its own path, which fails for some paths (e.g. Windows `\\?\` ones); give it the prefix
+/// when it is the usual one. Not on Windows for a path outside ASCII (no short name on that
+/// drive): GHDL cannot read it from the variable, but does find it from its own path.
+fn ghdl_prefix(exe: &Path, windows: bool) -> Option<PathBuf> {
+    let prefix = exe.parent()?.parent()?.join("lib").join("ghdl");
+    let there = prefix.join("std").is_dir() || prefix.join("ieee").is_dir();
+    (there && !(windows && !is_ascii_path(&prefix))).then_some(prefix)
+}
+
+/// The user's Documents folder, wherever it was moved to (Windows lets it live on another
+/// drive or in OneDrive). `None` when there is none.
+pub fn documents_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        use windows_sys::Win32::System::Com::CoTaskMemFree;
+        use windows_sys::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath};
+        let mut wide: *mut u16 = std::ptr::null_mut();
+        // SAFETY: on success `wide` is a NUL-terminated string; it is ours to free either way.
+        let dir = unsafe {
+            let ok = SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut wide) >= 0;
+            let dir = (ok && !wide.is_null()).then(|| {
+                let len = (0..).take_while(|&i| *wide.add(i) != 0).count();
+                PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(wide, len)))
+            });
+            CoTaskMemFree(wide.cast());
+            dir
+        };
+        if let Some(dir) = dir.filter(|d| d.is_dir()) {
+            return Some(dir);
+        }
+    }
+    Some(home_dir()?.join("Documents")).filter(|d| d.is_dir())
+}
+
+/// The user's home folder.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Name of an executable on the current OS (`xst` -> `xst.exe` on Windows).
@@ -313,7 +366,20 @@ pub fn relativize(base: &Path, path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::embedded;
+    use super::{embedded, ghdl_prefix};
+
+    #[test]
+    fn no_ghdl_prefix_it_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, on_windows) in [("Jose", true), ("José", false)] {
+            let prefix = dir.path().join(name).join("lib").join("ghdl");
+            let exe = dir.path().join(name).join("bin").join("ghdl");
+            assert_eq!(ghdl_prefix(&exe, false), None, "no libraries there");
+            std::fs::create_dir_all(prefix.join("std")).unwrap();
+            assert_eq!(ghdl_prefix(&exe, false), Some(prefix.clone()));
+            assert_eq!(ghdl_prefix(&exe, true), on_windows.then_some(prefix));
+        }
+    }
 
     /// What `packaging/append-tools.sh` writes, read back.
     #[test]

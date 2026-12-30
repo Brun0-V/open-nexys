@@ -30,7 +30,8 @@ use open_nexys_core::runner::CancelToken;
 
 /// What to run: the project's sources when they compile, else the bitstream.
 pub struct Source {
-    pub bit: PathBuf,
+    /// The built bitstream (`None`: not built yet).
+    pub bit: Option<PathBuf>,
     /// The project, its top and the tools (`None`: the bitstream only).
     pub sources: Option<(Project, String, ToolPaths)>,
 }
@@ -93,7 +94,8 @@ enum Status {
 }
 
 pub struct EmulatorView {
-    path: PathBuf,
+    /// The design's name, for the window's title.
+    name: String,
     shared: Arc<Mutex<Shared>>,
     pub open: bool,
     /// Buttons latched on by a right click.
@@ -137,11 +139,12 @@ impl Drop for EmulatorView {
 impl EmulatorView {
     pub fn start(src: Source, ctx: &egui::Context) -> Self {
         let shared = Arc::new(Mutex::new(Shared { real_time: true, power: true, ..Default::default() }));
-        let path = src.bit.clone();
+        let file = src.bit.as_ref().and_then(|b| b.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let name = file.or_else(|| src.sources.as_ref().map(|s| s.1.clone())).unwrap_or_default();
         let (s, ctx) = (shared.clone(), ctx.clone());
         std::thread::spawn(move || worker(src, &s, &ctx));
         EmulatorView {
-            path,
+            name,
             shared,
             open: true,
             latched: 0,
@@ -154,8 +157,7 @@ impl EmulatorView {
 
     pub fn show(&mut self, ctx: &egui::Context) {
         let mut open = self.open;
-        let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        egui::Window::new(format!("Board emulator: {name}"))
+        egui::Window::new(format!("Board emulator: {}", self.name))
             .id(egui::Id::new("emulator-window"))
             .open(&mut open)
             .default_size([780.0, 900.0])
@@ -869,7 +871,12 @@ fn load(src: Source) -> Result<(Emulator, String), String> {
         }
         None => "no project".into(),
     };
-    let emu = Emulator::load(&src.bit)?;
+    let Some(bit) = src.bit else {
+        return Err(format!(
+            "the sources could not be compiled ({why}). Build the bitstream to run that instead."
+        ));
+    };
+    let emu = Emulator::load(&bit)?;
     Ok((
         emu,
         format!("Running the bitstream gate by gate (slower): the sources could not be compiled ({why})."),
