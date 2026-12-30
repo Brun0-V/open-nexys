@@ -214,6 +214,15 @@ pub fn tool_command(exe: &Path) -> std::process::Command {
         }
     }
     if cfg!(windows) {
+        // Yosys does not quote its temporary files' paths, so a space in them stops it. Windows
+        // itself shortens a profile's TEMP that has one; do the same for any other.
+        let temp = std::env::temp_dir();
+        let spaced = |p: &Path| p.to_string_lossy().contains(' ');
+        if spaced(&temp) {
+            if let Some(short) = short_path(&temp).filter(|p| !spaced(p)) {
+                cmd.env("TMP", &short).env("TEMP", &short);
+            }
+        }
         let lib = exe.parent().and_then(Path::parent).map(|p| p.join("lib")).filter(|l| l.is_dir());
         if let Some(lib) = lib {
             let mut dirs = vec![lib];

@@ -86,6 +86,7 @@ jobs:
         run: |
           gh release download v0.8.5 --pattern '*-windows-x86_64.zip' --output "$env:RUNNER_TEMP\tools.zip"
           $env:PATH = "C:\Windows\System32;C:\Windows"
+          fsutil 8dot3name query C:
           foreach ($dir in 'C:\accents\José', 'C:\accents\open nexys ñandú', 'D:\accents\José') {
             $env:TEMP = $env:TMP = "$dir\tmp"
             New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
